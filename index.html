@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://ntfy.sh; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>CricAnalytica</title>
+  <meta name="theme-color" content="#0860C4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CricAnalytica">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar"><img src="icons/icon-192.png" alt=""><span>CricAnalytica</span></header>
+
+  <main>
+    <!-- iPhone, in Safari: install first, pushes only reach Home Screen apps -->
+    <section id="install" hidden>
+      <h1>Add to your Home Screen</h1>
+      <p>iPhone only sends notifications to apps on the Home Screen.</p>
+      <ol class="steps">
+        <li>Tap <b>Share</b> <span class="share" aria-hidden="true"></span> at the bottom of Safari.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>Open <b>CricAnalytica</b> from your Home Screen and pair it there.</li>
+      </ol>
+      <p class="muted" id="oldios" hidden>This iPhone needs iOS 16.4 or later for notifications. Update it in Settings → General → Software Update.</p>
+    </section>
+
+    <section id="pair" hidden>
+      <h1>Pair with your PC</h1>
+      <p>On the PC, open CricAnalytica → menu → <b>Alerts and phone pushes</b> → <b>Pair a phone</b>, then type the code it shows.</p>
+      <form id="pairform" autocomplete="off">
+        <input id="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" aria-label="Pairing code">
+        <button type="submit" id="pairbtn">Pair</button>
+      </form>
+      <p id="pairmsg" class="msg" role="status"></p>
+    </section>
+
+    <section id="alerts" hidden>
+      <div class="head"><h1>Alerts</h1><span class="pill" id="pairedpill">Paired</span></div>
+      <p id="none" class="muted" hidden>No alerts yet. They'll appear here and as notifications while CricAnalytica is running on your PC.</p>
+      <ul id="list"></ul>
+      <div class="foot">
+        <button class="link" id="clear">Clear list</button>
+        <button class="link" id="unpair">Unpair this phone</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="pair.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
