@@ -1,8 +1,9 @@
-// CricAnalytica phone app: shows each push from the desktop app as a notification and keeps it for the alerts list.
+// CricAnalytica phone app: keeps the app's files for offline use. It still shows any push the desktop app sends as a
+// notification (and keeps it in db.js), though the desktop app stopped sending pushes in version 2.0.
 importScripts('db.js');
 
-const CACHE = 'cricanalytica-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'pair.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
+const CACHE = 'cricanalytica-v2';
+const SHELL = ['./', 'index.html', 'app.js', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

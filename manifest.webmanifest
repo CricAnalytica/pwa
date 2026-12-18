@@ -1,7 +1,7 @@
 {
   "name": "CricAnalytica",
   "short_name": "CricAnalytica",
-  "description": "Alerts from your CricAnalytica desktop app",
+  "description": "Your CricAnalytica Stakebook, profit and loss, and dashboards, read-only",
   "id": "./",
   "start_url": "./",
   "scope": "./",

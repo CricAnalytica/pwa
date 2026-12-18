@@ -1,6 +1,6 @@
 // Pairing the phone with the desktop app, shared by the phone app (pwa/) and the desktop app (electron/push.cjs).
-// The two sides swap two small messages through a throwaway ntfy.sh topic: the desktop's push key goes to the
-// phone, the phone's push address comes back. Both are encrypted with a key made from the 8-character code shown
+// The two sides swap two small messages through a throwaway ntfy.sh topic: the desktop's sync secret goes to the
+// phone (see sync.js), the phone's name comes back. Both are encrypted with a key made from the 8-character code shown
 // on the PC, so the relay only ever sees noise, and the topic name is a hash of the code, not the code.
 (function (root) {
   const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // no 0/O, 1/I/L
