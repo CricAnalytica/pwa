@@ -1,7 +1,7 @@
-// Pairing the phone with the desktop app, shared by the phone app (pwa/) and the desktop app (electron/push.cjs).
-// The two sides swap two small messages through a throwaway ntfy.sh topic: the desktop's sync secret goes to the
-// phone (see sync.js), the phone's name comes back. Both are encrypted with a key made from the 8-character code shown
-// on the PC, so the relay only ever sees noise, and the topic name is a hash of the code, not the code.
+// Pairing the phone with the desktop app, shared by the phone app (pwa/) and the desktop app (electron/pair.cjs).
+// The desktop posts its sync secret (see sync.js) to a throwaway ntfy.sh topic and the phone reads it. The phone never
+// posts: ntfy.sh has refused messages sent from web pages since 16 Dec 2026. The message is encrypted with a key made
+// from the 8-character code shown on the PC, so the relay only sees noise, and the topic name is a hash of the code.
 (function (root) {
   const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // no 0/O, 1/I/L
   const RELAY = 'https://ntfy.sh/';

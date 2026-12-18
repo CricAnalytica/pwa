@@ -7,7 +7,6 @@
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const SECRET = 'cricanalytica-sync-secret';
   const SNAP = 'cricanalytica-snapshot';
-  const PHONE_ID = 'cricanalytica-phone-id';
   const TAB = 'cricanalytica-tab';
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => undefined);
@@ -292,16 +291,12 @@
       const offers = await CricPair.read(code, 'sync');
       const offer = offers[offers.length - 1];
       if (!offer || !offer.secret) { msg('No PC is waiting with that code. Check it, and that "Pair a phone" is open on the PC (a code lasts 15 minutes).', 'bad'); return; }
-      let id = store.get(PHONE_ID);
-      if (!id) { id = CricPair.b64u(crypto.getRandomValues(new Uint8Array(9))); store.set(PHONE_ID, id); }
-      const name = /iPad/.test(ua) ? 'iPad' : isIOS ? 'iPhone' : /Android/.test(ua) ? 'Android phone' : 'Phone';
-      await CricPair.post(code, { t: 'joined', name, id });
       store.set(SECRET, offer.secret);
       store.del(SNAP);
       $('code').value = '';
       msg('');
       route();
-      // The PC sends its first copy as soon as it sees the phone; look again a few times while it does.
+      // The PC sends its first copy as soon as it shows the code; look again a few times in case it's still on its way.
       for (let i = 0; i < 6 && !snap; i++) { await sleep(5000); await check(); }
     } catch (err) {
       msg('Something went wrong: ' + (err && err.message ? err.message : err), 'bad');
