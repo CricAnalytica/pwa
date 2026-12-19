@@ -1,7 +1,7 @@
 {
   "name": "CricAnalytica",
   "short_name": "CricAnalytica",
-  "description": "Your CricAnalytica Stakebook, profit and loss, and dashboards, read-only",
+  "description": "Your CricAnalytica Stakebook, profit and loss, and dashboards, with bets logged from the phone",
   "id": "./",
   "start_url": "./",
   "scope": "./",
