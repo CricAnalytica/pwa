@@ -1,5 +1,7 @@
-// CricAnalytica phone app: pair with the desktop app once, then show the read-only snapshot it sends
-// (P/L, Stakebook and Dashboard). Every number is worked out on the PC (src/data/phone.ts); this only displays it.
+// CricAnalytica phone app: pair with the desktop app once, then show the snapshot it sends (P/L, Stakebook and
+// Dashboard). Every number is worked out on the PC (src/data/phone.ts); this only displays it. When the PC has a
+// private GitHub repo set up, bets can also be logged, settled, edited and deleted here: each change goes to the repo,
+// the PC applies it (src/data/phoneOps.ts) and sends back a fresh snapshot saying how it went.
 (function () {
   const $ = (id) => document.getElementById(id);
   const ua = navigator.userAgent;
@@ -8,6 +10,9 @@
   const SECRET = 'cricanalytica-sync-secret';
   const SNAP = 'cricanalytica-snapshot';
   const TAB = 'cricanalytica-tab';
+  const GH = 'cricanalytica-github';         // { repo, token } from pairing, when the PC has two-way set up
+  const OUTBOX = 'cricanalytica-outbox';     // [{ change, sent }]: changes the PC hasn't confirmed yet
+  const REFUSED = 'cricanalytica-refused';   // [{ what, why }]: changes the PC turned down, until dismissed
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => undefined);
 
@@ -17,6 +22,9 @@
     set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* full or private */ } },
     del: (k) => { try { localStorage.removeItem(k); } catch (_) { /* ignore */ } }
   };
+
+  const getJSON = (k, d) => { try { return JSON.parse(store.get(k) || 'null') ?? d; } catch (_) { return d; } };
+  const setJSON = (k, v) => store.set(k, JSON.stringify(v));
 
   // ---------- formatting ----------
   const MS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -141,6 +149,7 @@
       return;
     }
     if (snap.testData) v.append(h('div', 'testbar', 'Test data is on in the PC app, so these bets and accounts are made up.'));
+    outboxBanners(v);
     if (tab === 'pnl') pnlView(v);
     if (tab === 'book') bookView(v);
     if (tab === 'dash') dashView(v);
@@ -189,23 +198,36 @@
     v.append(h('div', 'tiles three',
       tile('Paid in', gbp(t.paidIn, 0)), tile('Withdrawn', gbp(t.withdrawn, 0)), tile('Commission', gbp(t.commission, 0))));
 
+    const bets = betsWithPending();
     const settledShown = snap.bets.filter((b) => b.st !== 'open').length;
     const settledAll = snap.betCount - snap.openCount;
-    if (betFilter === 'open' && !snap.openCount) betFilter = 'settled';
+    const openNow = bets.filter((b) => b.st === 'open').length;
+    if (betFilter === 'open' && !openNow) betFilter = 'settled';
     const head = h('div', 'cardhead', h('h2', null, 'Bets'));
-    const c = card(null, head, chips([
-      { value: 'open', label: `Open (${snap.openCount})` }, { value: 'settled', label: 'Settled' }, { value: 'all', label: 'All' }
+    if (canLog()) {
+      const add = h('button', 'add', '+ Log a bet');
+      add.addEventListener('click', () => betForm());
+      head.append(add);
+    }
+    const c = card(null, head);
+    if (snap.twoWay && !canLog()) c.append(h('p', 'small', 'Your PC can take bets from the phone now. Pair this phone again (☰ › Phone app on the PC) to log them here.'));
+    c.append(chips([
+      { value: 'open', label: `Open (${openNow})` }, { value: 'settled', label: 'Settled' }, { value: 'all', label: 'All' }
     ], betFilter, (f) => { betFilter = f; render(); }));
-    const shown = snap.bets.filter((b) => betFilter === 'all' || (betFilter === 'open' ? b.st === 'open' : b.st !== 'open'));
+    const shown = bets.filter((b) => betFilter === 'all' || (betFilter === 'open' ? b.st === 'open' : b.st !== 'open'));
     const list = h('div', 'bets');
     if (!shown.length) list.append(h('p', 'muted', betFilter === 'open' ? 'No open bets.' : 'No settled bets yet.'));
     shown.forEach((b) => {
       const opp = b.p === b.h ? 'v ' + b.a : b.p === b.a ? 'v ' + b.h : b.h + ' v ' + b.a;
-      const right = b.st === 'open' ? h('span', 'tag open', 'Open') : b.st === 'void' ? h('span', 'tag', 'Void') : h('b', tone(b.pr), signed(b.pr));
-      list.append(h('div', 'bet st-' + b.st,
+      const right = b.pending ? h('span', 'tag wait', b.pending)
+        : b.st === 'open' ? h('span', 'tag open', 'Open') : b.st === 'void' ? h('span', 'tag', 'Void') : h('b', tone(b.pr), signed(b.pr));
+      const row = h(canLog() ? 'button' : 'div', 'bet st-' + b.st + (b.pending ? ' pending' : ''),
         h('div', 'l1', h('b', 'pick', b.p), right),
         h('div', 'l2', `${opp} · ${b.c} · ${day(b.d)}`),
-        h('div', 'l3', `${b.o.toFixed(2)} · ${gbp(b.s, b.s % 1 ? 2 : 0)} stake · ${b.acc} · grade ${b.g}`)));
+        h('div', 'l3', `${b.o.toFixed(2)} · ${gbp(b.s, b.s % 1 ? 2 : 0)} stake · ${b.acc} · grade ${b.g}`));
+      row.dataset.id = b.id;
+      if (canLog()) row.addEventListener('click', () => betSheet(b));
+      list.append(row);
     });
     c.append(list);
     if (betFilter !== 'open' && settledAll > settledShown) c.append(h('p', 'small', `Showing the latest ${settledShown} of ${settledAll} settled bets. The full list is on your PC.`));
@@ -217,16 +239,300 @@
     const grid = (title, label, rows, fmt) => card(title, rows.length ? table([label, 'Bets', 'Won', 'Profit', 'Return'],
       rows.map((r) => ({ muted: r.b < SMALL, cells: [fmt ? fmt(r.k) : r.k, r.b, r.w, money(r.p), roi(r.p, r.s)] }))) : h('p', 'muted', 'No settled bets yet.'));
     v.append(h('p', 'small lead', `All settled bets. Greyed rows have fewer than ${SMALL} bets, too few to read much into.`));
-    v.append(grid('By competition', 'Competition', snap.comps));
+    v.append(grid('By competition', 'Competition', snap.v >= 2 ? snap.compRows : snap.comps));
     v.append(grid('By grade', 'Grade', snap.grades, (k) => 'Grade ' + k));
     v.append(grid('By odds', 'Odds', snap.odds));
     if (snap.months.length) v.append(grid('By month', 'Month', [...snap.months].reverse(), month));
     const unpair = h('button', 'link', 'Unpair this phone');
     unpair.addEventListener('click', () => {
       if (!confirm('Unpair this phone? It forgets the key and its saved copy. You can pair it again any time.')) return;
-      store.del(SECRET); store.del(SNAP); snap = null; route();
+      [SECRET, SNAP, GH, OUTBOX, REFUSED].forEach(store.del); snap = null; route();
     });
     v.append(h('div', 'foot', unpair));
+  }
+
+  // ---------- changes made on the phone ----------
+  const canLog = () => !!(snap && snap.v >= 2 && snap.twoWay && getJSON(GH, null) && store.get(SECRET));
+  const outbox = () => getJSON(OUTBOX, []);
+  const accName = (id) => (snap.accounts.find((a) => a.id === id) || {}).name || '–';
+  const compShort = (code) => ((snap.comps || []).find((x) => x.code === code) || {}).short || code;
+
+  /** The snapshot's bets with the changes still waiting for the PC laid over them, marked so they look different. */
+  function betsWithPending() {
+    let bets = snap.bets.map((b) => ({ ...b }));
+    for (const { change: c } of outbox()) {
+      const asBet = (f, id) => ({ id, d: f.date, cc: f.comp, c: compShort(f.comp), h: f.home, a: f.away, p: f.pick, g: f.grade, ai: f.accountId,
+        acc: accName(f.accountId), o: f.odds, s: f.stake, st: f.status, pr: 0, n: f.notes, fx: f.fixtureId });
+      if (c.t === 'add') bets = [asBet(c.bet, c.betId), ...bets.filter((b) => b.id !== c.betId)];
+      if (c.t === 'edit') bets = bets.map((b) => (b.id === c.betId ? asBet(c.bet, b.id) : b));
+      if (c.t === 'settle') bets = bets.map((b) => (b.id === c.betId ? { ...b, st: c.status } : b));
+      if (c.t === 'delete') bets = bets.map((b) => (b.id === c.betId ? { ...b, deleting: true } : b));
+      const label = { add: 'New · waiting for PC', edit: 'Edited · waiting for PC', settle: 'Settled · waiting for PC', delete: 'Deleting · waiting for PC' }[c.t];
+      bets = bets.map((b) => (b.id === c.betId ? { ...b, pending: label } : b));
+    }
+    return bets;
+  }
+
+  function describe(c) {
+    const b = c.bet || snap.bets.find((x) => x.id === c.betId) || {};
+    const name = (c.bet ? c.bet.pick : b.p) || 'a bet';
+    const label = { won: 'won', lost: 'lost', void: 'void', open: 'not settled' }[c.status];
+    return { add: 'New bet on ' + name, edit: 'Your edit to ' + name, settle: name + ' as ' + label, delete: 'Deleting ' + name }[c.t] || 'A change';
+  }
+
+  function outboxBanners(v) {
+    const refused = getJSON(REFUSED, []);
+    refused.forEach((r, i) => {
+      const x = h('button', 'x', '×');
+      x.setAttribute('aria-label', 'Dismiss');
+      x.addEventListener('click', () => { const all = getJSON(REFUSED, []); all.splice(i, 1); setJSON(REFUSED, all); render(); });
+      v.append(h('div', 'refused', h('div', null, h('b', null, r.what + ' wasn\'t saved'), h('div', null, 'Your PC said: ' + r.why + '.')), x));
+    });
+    const unsent = outbox().filter((o) => !o.sent).length;
+    const waiting = outbox().length;
+    if (unsent) v.append(h('div', 'waitbar', `${unsent} change${unsent > 1 ? 's' : ''} not sent yet (no connection?). They go as soon as the phone is back online: tap ↻ to try now.`));
+    else if (waiting) v.append(h('div', 'waitbar', `${waiting} change${waiting > 1 ? 's' : ''} waiting for your PC. It picks them up within a minute while CricAnalytica is open; the totals update then.`));
+  }
+
+  async function sendChange(change) {
+    const box = outbox();
+    box.push({ change, sent: false, what: describe(change) });
+    setJSON(OUTBOX, box);
+    render();
+    await flush();
+    render();
+    watchForPC();
+  }
+
+  /** Sends anything not sent yet. */
+  async function flush() {
+    const gh = getJSON(GH, null), secret = store.get(SECRET);
+    if (!gh || !secret) return;
+    for (const o of outbox()) {
+      if (o.sent) continue;
+      try {
+        await CricSync.ghSend(secret, gh, o.change);
+        setJSON(OUTBOX, outbox().map((x) => (x.change.id === o.change.id ? { ...x, sent: true } : x)));
+      } catch (err) {
+        if (err && (err.status === 401 || err.status === 403 || err.status === 404)) setStatus('Couldn\'t send: ' + err.message + '. Check ☰ › Phone app on the PC, then pair again.', 'old');
+        return;
+      }
+    }
+  }
+
+  /** Clears changes the new snapshot answers; keeps the PC's reason for any it refused. */
+  function settleOutbox() {
+    const results = (snap && snap.changes) || {};
+    const left = [], refused = getJSON(REFUSED, []);
+    for (const o of outbox()) {
+      const r = results[o.change.id];
+      if (!r) left.push(o);
+      else if (r !== 'ok') refused.push({ what: o.what || describe(o.change), why: r });
+    }
+    setJSON(OUTBOX, left);
+    setJSON(REFUSED, refused.slice(-10));
+  }
+
+  // While changes wait for the PC, look for its answer every 15 seconds (for up to 5 minutes, while the app is open).
+  let watching = null;
+  function watchForPC() {
+    if (watching) return;
+    let n = 0;
+    watching = setInterval(() => {
+      if (!outbox().length || ++n > 20) { clearInterval(watching); watching = null; return; }
+      if (!document.hidden) check();
+    }, 15000);
+  }
+
+  // ---------- sheets (forms that slide up) ----------
+  function sheet(title, body) {
+    const back = h('div', 'sheet-back');
+    const close = () => { back.remove(); document.body.classList.remove('noscroll'); };
+    const x = h('button', 'x', '×');
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', close);
+    back.addEventListener('click', (e) => { if (e.target === back) close(); });
+    const panel = h('div', 'sheet', h('div', 'sheet-head', h('h2', null, title), x), body);
+    back.append(panel);
+    document.body.append(back);
+    document.body.classList.add('noscroll');
+    return close;
+  }
+
+  /** Decimal (1.85), fraction (9/4) or evens, as decimal odds; NaN if not recognised. Same as the PC's form. */
+  function parseOdds(t) {
+    const v = String(t || '').trim().toLowerCase();
+    if (/^(evens|evs|even|ev)$/.test(v)) return 2;
+    const f = v.match(/^(\d+(?:\.\d+)?)\s*[/-]\s*(\d+(?:\.\d+)?)$/);
+    if (f) return Number(f[2]) > 0 ? Math.round((1 + Number(f[1]) / Number(f[2])) * 1000) / 1000 : NaN;
+    const d = Number(v.replace(',', '.'));
+    return v && isFinite(d) ? d : NaN;
+  }
+
+  const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const todayIso = () => isoOf(new Date());
+  const dayLabel = (iso) => { const t = new Date(); t.setDate(t.getDate() + 1); return iso === todayIso() ? 'Today' : iso === isoOf(t) ? 'Tomorrow' : day(iso); };
+
+  function field(label, input, hint) {
+    const l = h('label', 'f', h('span', 'fl', label), input);
+    if (hint) l.append(hint);
+    return l;
+  }
+  function input(type, value, attrs) {
+    const i = h('input');
+    i.type = type; i.value = value == null ? '' : value;
+    Object.entries(attrs || {}).forEach(([k, val]) => i.setAttribute(k, val));
+    return i;
+  }
+  function select(options, value) {
+    const sel = h('select');
+    options.forEach(([v, label]) => { const o = h('option', null, label); o.value = v; if (v === value) o.selected = true; sel.append(o); });
+    return sel;
+  }
+  function segmented(items, value, onPick) {
+    const row = h('div', 'seg');
+    const draw = (val) => { row.textContent = ''; items.forEach(([v, label]) => { const b = h('button', v === val ? 'on' : '', label); b.type = 'button'; b.addEventListener('click', () => { onPick(v); draw(v); }); row.append(b); }); };
+    draw(value);
+    return row;
+  }
+
+  /** New bet, or edit one (bet = a snapshot bet). */
+  function betForm(bet) {
+    const pv = snap.pointValue || 10;
+    const f = bet
+      ? { fixtureId: bet.fx, date: bet.d, comp: bet.cc, home: bet.h, away: bet.a, pick: bet.p, grade: bet.g, accountId: bet.ai, odds: String(bet.o), stake: String(bet.s), status: bet.st, notes: bet.n || '' }
+      : { fixtureId: undefined, date: todayIso(), comp: (snap.comps[0] || {}).code || 'BBL', home: '', away: '', pick: '', grade: 1, accountId: (snap.accounts[0] || {}).id, odds: '', stake: String(pv), status: 'open', notes: '' };
+    let stakeTouched = !!bet;
+    const body = h('div', 'form');
+    const err = h('p', 'msg bad');
+
+    // Match: today's and the next few days' fixtures, or type one in.
+    const fixtures = snap.fixtures || [];
+    let manual = !!bet || !fixtures.length;
+    const matchBox = h('div');
+    const teamsBox = h('div');
+    function drawMatch() {
+      matchBox.textContent = '';
+      if (!manual) {
+        const list = h('div', 'fixlist');
+        fixtures.forEach((x) => {
+          const b = h('button', 'fix' + (f.fixtureId === x.id ? ' on' : ''), h('b', null, `${x.h} v ${x.a}`), h('span', null, `${dayLabel(x.d)} ${x.t} · ${x.c}`));
+          b.type = 'button';
+          b.addEventListener('click', () => { Object.assign(f, { fixtureId: x.id, date: x.d, comp: x.cc, home: x.h, away: x.a, pick: '' }); drawMatch(); drawTeams(); });
+          list.append(b);
+        });
+        const other = h('button', 'link small-link', 'Another match…');
+        other.type = 'button';
+        other.addEventListener('click', () => { manual = true; Object.assign(f, { fixtureId: undefined, home: '', away: '', pick: '' }); drawMatch(); drawTeams(); });
+        matchBox.append(field('Match', list), other);
+        return;
+      }
+      const date = input('date', f.date); date.addEventListener('change', () => { f.date = date.value; });
+      const comp = select(snap.comps.map((c) => [c.code, c.name]), f.comp); comp.addEventListener('change', () => { f.comp = comp.value; });
+      const home = input('text', f.home, { placeholder: 'Home team', autocapitalize: 'words' });
+      const away = input('text', f.away, { placeholder: 'Away team', autocapitalize: 'words' });
+      home.addEventListener('input', () => { if (f.pick === f.home) f.pick = home.value; f.home = home.value; f.fixtureId = undefined; drawTeams(); });
+      away.addEventListener('input', () => { if (f.pick === f.away) f.pick = away.value; f.away = away.value; f.fixtureId = undefined; drawTeams(); });
+      matchBox.append(h('div', 'two', field('Date', date), field('Competition', comp)), h('div', 'two', field('Home', home), field('Away', away)));
+      if (fixtures.length && !bet) {
+        const back = h('button', 'link small-link', 'Pick from fixtures');
+        back.type = 'button';
+        back.addEventListener('click', () => { manual = false; drawMatch(); drawTeams(); });
+        matchBox.append(back);
+      }
+    }
+    function drawTeams() {
+      teamsBox.textContent = '';
+      const teams = [f.home.trim(), f.away.trim()].filter(Boolean);
+      if (teams.length < 2) { teamsBox.append(field('Team you backed', h('p', 'muted', 'Choose the match first.'))); return; }
+      teamsBox.append(field('Team you backed', segmented(teams.map((t) => [t, t]), f.pick, (v) => { f.pick = v; })));
+    }
+    drawMatch(); drawTeams();
+
+    const stake = input('text', f.stake, { inputmode: 'decimal' });
+    stake.addEventListener('input', () => { f.stake = stake.value; stakeTouched = true; showHint(); });
+    const grade = segmented([[1, '1'], [2, '2'], [3, '3']], f.grade, (g) => { f.grade = g; if (!stakeTouched) { f.stake = String(g * pv); stake.value = f.stake; } gradeHint.textContent = `£${pv} a point, so grade ${g} suggests £${g * pv}`; showHint(); });
+    const gradeHint = h('span', 'hint', `£${pv} a point, so grade ${f.grade} suggests £${f.grade * pv}`);
+    const acc = select(snap.accounts.map((a) => [a.id, a.name]), f.accountId); acc.addEventListener('change', () => { f.accountId = acc.value; });
+    const odds = input('text', f.odds, { placeholder: 'e.g. 1.85 or 9/4', inputmode: 'text', autocapitalize: 'off', autocorrect: 'off' });
+    const oddsHint = h('span', 'hint');
+    function showHint() {
+      const o = parseOdds(odds.value), st = Number(String(stake.value).replace(',', '.'));
+      oddsHint.textContent = !odds.value.trim() ? 'Decimal or fraction, e.g. 9/4 or evens' : !(o > 1) ? 'Not recognised yet'
+        : `${o.toFixed(2)} decimal · a ${(100 / o).toFixed(1)}% chance` + (st > 0 ? ` · returns £${(st * o).toFixed(2)} before commission` : '');
+    }
+    odds.addEventListener('input', () => { f.odds = odds.value; showHint(); });
+    showHint();
+    const notes = h('textarea'); notes.value = f.notes; notes.placeholder = 'Optional'; notes.addEventListener('input', () => { f.notes = notes.value; });
+
+    body.append(matchBox, teamsBox, field('Grade', grade, gradeHint), field('Account', acc), h('div', 'two', field('Odds you got', odds), field('Stake (£)', stake)), oddsHint);
+    let status = null;
+    if (bet) {
+      status = select([['open', 'Not settled yet'], ['won', 'Won'], ['lost', 'Lost'], ['void', 'Void']], f.status);
+      status.addEventListener('change', () => { f.status = status.value; });
+      body.append(field('Result', status));
+    }
+    body.append(field('Notes', notes), err);
+    const save = h('button', 'primary big-btn', bet ? 'Save changes' : 'Log bet');
+    save.type = 'button';
+    body.append(save);
+    const close = sheet(bet ? 'Edit bet' : 'Log a bet', body);
+
+    save.addEventListener('click', () => {
+      const o = parseOdds(f.odds), st = Math.round(Number(String(f.stake).replace(',', '.')) * 100) / 100;
+      if (!f.home.trim() || !f.away.trim()) return (err.textContent = 'Choose the match, or type both teams.');
+      if (!f.pick) return (err.textContent = 'Pick the team you backed.');
+      if (!f.accountId) return (err.textContent = 'Add an account on the PC first.');
+      if (!(o > 1)) return (err.textContent = 'Enter the odds as decimal (3.25) or a fraction (9/4).');
+      if (!(st > 0)) return (err.textContent = 'Stake must be more than £0.');
+      const fields = { date: f.date, comp: f.comp, home: f.home.trim(), away: f.away.trim(), pick: f.pick.trim(), grade: Number(f.grade), accountId: f.accountId,
+        odds: o, stake: st, status: f.status, notes: f.notes.trim() || undefined, fixtureId: f.fixtureId };
+      const at = new Date().toISOString();
+      const change = bet ? { id: CricSync.newId('c'), at, t: 'edit', betId: bet.id, bet: fields } : { id: CricSync.newId('c'), at, t: 'add', betId: CricSync.newId('bet_p'), bet: fields };
+      close();
+      if (!bet) betFilter = 'open';
+      sendChange(change);
+    });
+  }
+
+  /** A bet's details, with settle, edit and delete. */
+  function betSheet(b) {
+    const body = h('div', 'form');
+    const opp = b.h + ' v ' + b.a;
+    body.append(h('div', 'betinfo',
+      h('div', 'l1', h('b', 'pick', b.p), b.st === 'open' ? h('span', 'tag open', 'Open') : b.st === 'void' ? h('span', 'tag', 'Void') : b.pending ? h('span', 'tag', b.st === 'won' ? 'Won' : 'Lost') : h('b', tone(b.pr), signed(b.pr))),
+      h('div', 'l2', `${opp} · ${b.c} · ${day(b.d)}`),
+      h('div', 'l3', `${b.o.toFixed(2)} · ${gbp(b.s, b.s % 1 ? 2 : 0)} stake · ${b.acc} · grade ${b.g}`),
+      b.n ? h('div', 'l3', b.n) : null,
+      b.pending ? h('p', 'small', b.pending.replace(' · ', ': ') + '.') : null));
+    let close;
+    const settle = (status) => { close(); sendChange({ id: CricSync.newId('c'), at: new Date().toISOString(), t: 'settle', betId: b.id, status }); };
+    if (b.deleting) {
+      body.append(h('p', 'muted', 'This bet is being deleted. Your PC removes it within a minute while CricAnalytica is open.'));
+    } else {
+      if (b.st === 'open') {
+        const row = h('div', 'settle');
+        [['won', 'Won'], ['lost', 'Lost'], ['void', 'Void']].forEach(([st, label]) => { const btn = h('button', 'res res-' + st, label); btn.type = 'button'; btn.addEventListener('click', () => settle(st)); row.append(btn); });
+        body.append(h('span', 'fl', 'Settle it'), row);
+      } else {
+        const reopen = h('button', 'ghost', 'Mark as not settled');
+        reopen.type = 'button';
+        reopen.addEventListener('click', () => settle('open'));
+        body.append(reopen);
+      }
+      const edit = h('button', 'ghost', 'Edit bet');
+      edit.type = 'button';
+      edit.addEventListener('click', () => { close(); betForm(b); });
+      const del = h('button', 'ghost danger', 'Delete bet');
+      del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete ${gbp(b.s)} on ${b.p} at ${b.o.toFixed(2)}? The PC removes it for good (yesterday's backup there still has it).`)) return;
+        close();
+        sendChange({ id: CricSync.newId('c'), at: new Date().toISOString(), t: 'delete', betId: b.id });
+      });
+      body.append(h('div', 'two', edit, del));
+    }
+    close = sheet('Bet', body);
   }
 
   // ---------- getting the snapshot ----------
@@ -244,12 +550,15 @@
     checking = true;
     $('refresh').classList.add('spin');
     try {
-      const got = await CricSync.latest(secret);
-      if (got && got.v === 1 && (!snap || got.at > snap.at)) {
+      const gh = getJSON(GH, null);
+      await flush();
+      const got = gh ? await CricSync.ghLatest(secret, gh) : await CricSync.latest(secret);
+      if (got && (got.v === 1 || got.v === 2) && (!snap || got.at > snap.at)) {
         snap = got;
         store.set(SNAP, JSON.stringify(got));
-        render();
+        settleOutbox();
       }
+      render();
       showUpdated();
     } catch (_) {
       showUpdated();
@@ -292,6 +601,7 @@
       const offer = offers[offers.length - 1];
       if (!offer || !offer.secret) { msg('No PC is waiting with that code. Check it, and that "Pair a phone" is open on the PC (a code lasts 15 minutes).', 'bad'); return; }
       store.set(SECRET, offer.secret);
+      if (offer.gh && offer.gh.repo && offer.gh.token) setJSON(GH, offer.gh); else store.del(GH);
       store.del(SNAP);
       $('code').value = '';
       msg('');
