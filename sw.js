@@ -2,7 +2,7 @@
 // notification (and keeps it in db.js), though the desktop app stopped sending pushes in version 2.0.
 importScripts('db.js');
 
-const CACHE = 'cricanalytica-v3';
+const CACHE = 'cricanalytica-v4';
 const SHELL = ['./', 'index.html', 'app.js', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
