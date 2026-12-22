@@ -1,9 +1,10 @@
 // The Predictor tab: win chance, par and what-ifs for a men's T20, worked out on the phone with the same engine as the
-// PC (engine.js, model.json and facts.json are made from CricAnalytica/app: npm run engine:phone). The PC's snapshot
+// PC, as a match desk, a par board and an innings builder (engine.js, model.json and facts.json are made from CricAnalytica/app: npm run engine:phone). The PC's snapshot
 // supplies the fixtures, live scores and recent results. Works without it too, for any two teams.
 const CricPredict = (function () {
   let E = null, F = null, loading = null, failed = false;
   let pick = null, first = 'home', any = { comp: 'BBL', home: 'Perth Scorchers', away: 'Sydney Sixers' };
+  let mode = 'desk', plan = null;
   let mine = null, redraw = () => undefined, snapNow = null;
 
   function load() {
@@ -45,8 +46,12 @@ const CricPredict = (function () {
     }
     const D = desk(), { m, c, s, batting } = D;
     const go = (n) => { mine = n; redraw(); };
+    const mix = (p) => `color-mix(in oklab, ${p >= 0.5 ? '#0860C4' : '#D9480F'} ${Math.round(Math.min(1, Math.abs(p - 0.5) * 2.1) * 88)}%, #EDEFF3)`;
     const btn = (cls, on, ...kids) => { const b = h('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', on); return b; };
     const sel = (label, options, value, on) => { const e = ui.select(options, value); e.setAttribute('aria-label', label); e.addEventListener('change', () => on(e.value)); return h('div', 'f', e); };
+
+    const modes = h('div', 'pp-modes', [['desk', 'Match desk'], ['board', 'Par board'], ['build', 'Builder']].map(([k, t]) => { const b = btn(mode === k ? 'on' : '', () => { mode = k; redraw(); }, t); b.setAttribute('aria-pressed', String(mode === k)); return b; }));
+    v.append(modes);
 
     // ---------- the match ----------
     const picks = D.games.map((g) => [g.id, `${g.s ? 'Live' : `${ui.dayLabel(g.d)} ${g.t}`}: ${short(g.h)} v ${short(g.a)}`]).concat([['any', 'Any two teams']]);
@@ -60,6 +65,8 @@ const CricPredict = (function () {
     if (!D.known) top.append(h('div', 'pp-first', h('span', null, 'Batting first'), ui.segmented([['home', short(m.home)], ['away', short(m.away)]], first, (x) => { first = x; mine = null; setTimeout(redraw); })));
     v.append(top);
     if (c.missing.length) v.append(h('p', 'waitbar', `No data for ${c.missing.join(' or ')}, so ${c.missing.length > 1 ? 'they count' : 'it counts'} as average.`));
+
+    if (mode === 'build') { builder(v, D, ui, btn); return; }
 
     // ---------- where are we ----------
     const r = Cric.read(E, c, s), homeP = batting === 'home' ? r.win : 1 - r.win, bat = short(m[batting]), field = short(m[batting === 'home' ? 'away' : 'home']);
@@ -79,6 +86,8 @@ const CricPredict = (function () {
     if (mine) hero.append(btn('pp-back', () => go(null), D.live ? 'Back to the live score' : 'Clear the score'));
     else if (D.live) hero.append(h('p', 'pp-live', `Live: ${s.runs}/${s.wkts} after ${Cric.oversText(s.balls)}, sent by your PC ${mins(D.g.sa) < 1 ? 'just now' : mins(D.g.sa) + ' min ago'}`));
     v.append(hero);
+
+    if (mode === 'board') { board(v, D, ui, btn, mix, go, bat); return; }
 
     // ---------- set the score ----------
     const topRuns = s.target != null ? s.target - 1 : 299;
@@ -105,6 +114,53 @@ const CricPredict = (function () {
     if (like) v.append(card('It\'s happened before', h('p', 'pp-sub', `${like.n.toLocaleString('en-GB')} real innings since 2018 were close to this, whatever the teams. ${pc(like.pct)} won${like.avg ? `, and they averaged ${like.avg}` : ''}.`)));
     const t = F.test && F.test.stages;
     v.append(h('p', 'small lead', `From ${F.matches.toLocaleString('en-GB')} men's T20s on Cricsheet, up to ${ui.day(F.upto)}.${t ? ` On ${F.test.matches.toLocaleString('en-GB')} matches it hadn't seen, its favourite won ${Math.round(t.pre.right)}% before the start and ${Math.round(t['1:10'].right)}% from 10 overs in.` : ''} It doesn't know the teams' XIs, the pitch or the weather.`));
+  }
+  // ---------- the par board ----------
+  function board(v, D, ui, btn, mix, go, bat) {
+    const { h, card } = ui, { c, s } = D, o = Math.min(19, Math.max(1, Math.round(s.balls / 6))), g = Cric.winBoard(E, c, o, s.target, 3, 8);
+    const overs = h('div', 'pp-overs', Array.from({ length: 19 }, (_, i) => { const n = i + 1, b = btn(n === o ? 'on' : '', () => go({ ...s, balls: n * 6, runs: Math.round(E.par(c, { balls: n * 6, wkts: s.wkts, runs: 0, target: s.target })) }), n); b.setAttribute('aria-pressed', String(n === o)); b.setAttribute('aria-label', 'Over ' + n); return b; }));
+    const near = s.balls ? g.cols.reduce((a, b) => (Math.abs(b - s.runs) < Math.abs(a - s.runs) ? b : a)) : -1;
+    const grid = h('div', 'pp-heat', h('span'), g.cols.map((x) => h('span', null, x)));
+    grid.style.gridTemplateColumns = `46px repeat(${g.cols.length}, minmax(0, 1fr))`;
+    g.rows.forEach((r) => {
+      grid.append(h('span', null, r.w + ' dn'));
+      r.p.forEach((p, i) => { const b = btn(r.w === s.wkts && g.cols[i] === near ? 'me' : '', () => go({ ...s, balls: o * 6, runs: g.cols[i], wkts: r.w }), Math.round(p * 100)); b.style.background = mix(p); if (Math.abs(p - 0.5) > 0.27) b.style.color = '#fff'; b.setAttribute('aria-label', `${g.cols[i]} for ${r.w}: ${pc(p)}`); grid.append(b); });
+    });
+    v.append(card(`${Cric.possessive(bat)} win chance after ${o} ${o === 1 ? 'over' : 'overs'}`, h('p', 'small', 'Runs across, wickets down the side. Blue is winning, orange is losing. Tap a score.'), overs, grid));
+    // keep the chosen over in view after each redraw
+    const on = overs.querySelector('.on'); overs.scrollLeft = on.offsetLeft - overs.offsetLeft - overs.clientWidth / 2 + 22;
+    if (s.target == null) {
+      const rows = [0, 1, 2, 3, 4].map((w) => [w, Cric.historyAt(F, 'ALL', o, w)]).filter((x) => x[1]);
+      v.append(card(`What really happened, ${o} ${o === 1 ? 'over' : 'overs'} in`, h('div', 'pp-rows', rows.map(([w, x]) => { const b = h('i', 'b', h('i')); b.firstChild.style.width = x.won * 100 + '%'; return h('div', null, h('span', null, w + ' dn'), h('span', null, b, h('small', null, `${x.n.toLocaleString('en-GB')} innings, ${x.runs} then, ${x.fin} final`)), h('b', null, pc(x.won))); })), h('p', 'small', 'Top-level men\'s T20 since 2018. The bar is how many won.')));
+    }
+  }
+
+  // ---------- the innings builder ----------
+  function builder(v, D, ui, btn) {
+    const { h, card } = ui, { m, c, bf } = D;
+    plan = plan || Cric.PLAN_STARTS[0].plan;
+    const pts = Cric.buildInnings(E, c, plan), par = Math.round(E.parTotal(c)), end = pts[2], d = end.runs - par, lost = plan.reduce((n, p) => n + p[1], 0), bat = short(m[bf]);
+    const set = (p) => { plan = p; redraw(); }, put = (i, k, n) => () => set(plan.map((p, j) => (j === i ? p.map((x, q) => (q === k ? n : x)) : p)));
+    v.append(h('div', 'card pp-hero', h('div', 'pp-sides', h('div', null, h('span', 'nm', bat + ' make'), h('b', null, end.wkts >= 10 ? end.runs : `${end.runs}/${end.wkts}`)), h('div', null, h('span', 'nm', 'and win'), h('b', null, pc(end.win)))),
+      h('p', 'pp-say', d === 0 ? 'Level with par' : `${Math.abs(d)} ${d > 0 ? 'above' : 'below'} par`), h('p', 'pp-sub', `${par} is the total for an even chance.`), chart(ui.s, pts, Cric.parLine(E, c))));
+    v.append(h('div', 'chips', Cric.PLAN_STARTS.map((x) => btn('chip' + (JSON.stringify(x.plan) === JSON.stringify(plan) ? ' on' : ''), () => set(x.plan), x.label))));
+    const step = (label, val, by, max, i, k) => { const a = btn('', put(i, k, Math.max(0, val - by)), '−'), b = btn('', put(i, k, Math.min(max, val + by)), '+'); a.setAttribute('aria-label', 'Fewer ' + label); b.setAttribute('aria-label', 'More ' + label); return h('div', 'pp-step', a, h('div', null, h('b', null, val), h('small', null, label)), b); };
+    v.append(h('div', 'card', Cric.PLAN_PHASES.map((p, i) => h('div', 'pp-phase', h('div', 'pp-ph', h('b', null, p.name), h('small', null, p.overs), h('span', null, pts[i].out ? 'all out' : `${pts[i].runs}/${pts[i].wkts}, ${pc(pts[i].win)}`)),
+      h('div', 'two', step('runs', plan[i][0], 2, 180, i, 0), step('wickets', plan[i][1], 1, 10 - lost + plan[i][1], i, 1)),
+      i < 2 && pts[i].wkts < 10 ? btn('link small-link', () => { mine = { balls: pts[i].balls, runs: pts[i].runs, wkts: pts[i].wkts }; mode = 'desk'; redraw(); window.scrollTo(0, 0); }, 'Open this on the match desk') : null))));
+  }
+  function chart(s, pts, par) {
+    const W = 330, H = 200, L = 32, R = 8, T = 22, B = 20, top = Math.max(220, pts[2].runs + 15, par[4][1] + 15), x = (b) => L + (b / 120) * (W - L - R), y = (n) => T + (1 - n / top) * (H - T - B);
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart pp-build', role: 'img', 'aria-label': `Planned innings, ${pts[2].runs} for ${pts[2].wkts}, against par of ${Math.round(par[4][1])}` });
+    const text = (t, a) => { const e = s('text', a); e.textContent = t; svg.append(e); };
+    const path = (p) => p.map(([b, n], i) => (i ? 'L' : 'M') + x(b).toFixed(1) + ' ' + y(n).toFixed(1)).join('');
+    for (let n = 0; n <= top; n += 50) { svg.append(s('line', { x1: L, x2: W - R, y1: y(n), y2: y(n), class: 'grid' })); text(n, { x: L - 6, y: y(n) + 4, 'text-anchor': 'end', class: 'lbl' }); }
+    [[6, '6'], [15, '15'], [20, '20 overs']].forEach(([o, t]) => text(t, { x: x(o * 6), y: H - 4, 'text-anchor': o === 20 ? 'end' : 'middle', class: 'lbl' }));
+    const above = pts[1].runs >= par[3][1];
+    svg.append(s('path', { d: path(par), class: 'par' })); text('Par', { x: x(60), y: y(par[2][1]) + (above ? 18 : -10), 'text-anchor': 'middle', class: 'lbl' });
+    svg.append(s('path', { d: path([[0, 0]].concat(pts.map((p) => [p.balls, p.runs]))), class: 'mine' }));
+    pts.forEach((p, i) => { svg.append(s('circle', { cx: x(p.balls), cy: y(p.runs), r: 4.5, class: 'pt' })); text(`${p.runs}/${p.wkts}`, { x: x(p.balls) + (i === 2 ? 3 : 0), y: y(p.runs) + (above || i === 2 ? -10 : 18), 'text-anchor': i === 2 ? 'end' : 'middle', class: 'pl' }); });
+    return svg;
   }
   return { view };
 })();

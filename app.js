@@ -145,7 +145,7 @@
     const v = $('view');
     v.textContent = '';
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    if (tab === 'pred') { CricPredict.view(v, snap, { h, card, select, input, segmented, dayLabel, day, redraw: () => { if (tab === 'pred') render(); } }); return; }
+    if (tab === 'pred') { CricPredict.view(v, snap, { h, s, card, select, input, segmented, dayLabel, day, redraw: () => { if (tab === 'pred') render(); } }); return; }
     if (!snap) {
       v.append(h('div', 'empty', h('b', null, 'Waiting for your PC'), h('p', null, 'Paired. The first copy arrives within a minute of CricAnalytica being open on your PC. Tap ↻ to check again.')));
       return;

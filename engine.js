@@ -24,13 +24,17 @@ var Cric = (() => {
   __export(index_exports, {
     Engine: () => Engine,
     K: () => K,
+    PLAN_PHASES: () => PLAN_PHASES,
+    PLAN_STARTS: () => PLAN_STARTS,
     RUNS: () => RUNS,
+    buildInnings: () => buildInnings,
     contextFor: () => contextFor,
     findGround: () => findGround,
     findTeam: () => findTeam,
     groundsIn: () => groundsIn,
     historyAt: () => historyAt,
     oversText: () => oversText,
+    parLine: () => parLine,
     parSheet: () => parSheet,
     parseScore: () => parseScore,
     phaseOutcomes: () => phaseOutcomes,
@@ -42,7 +46,8 @@ var Cric = (() => {
     summary: () => summary,
     teamFacts: () => teamFacts,
     teamsIn: () => teamsIn,
-    whatIfs: () => whatIfs
+    whatIfs: () => whatIfs,
+    winBoard: () => winBoard
   });
 
   // src/engine/engine.ts
@@ -606,6 +611,37 @@ var Cric = (() => {
     const wkts = m[2] == null ? 10 : Math.min(10, +m[2]), balls = m[3] == null ? 120 : Math.min(120, +m[3] * 6 + Math.min(5, +((_a = m[4]) != null ? _a : 0)));
     if (m[3] == null && +m[1] === 0 && wkts === 0) return { runs: 0, wkts: 0, balls: 0, done: false };
     return { runs: +m[1], wkts, balls, done: m[3] == null || wkts >= 10 || balls >= 120 };
+  }
+  var PLAN_PHASES = [{ name: "Powerplay", overs: "overs 1 to 6", end: 36 }, { name: "Middle", overs: "overs 7 to 15", end: 90 }, { name: "Death", overs: "overs 16 to 20", end: 120 }];
+  var PLAN_STARTS = [
+    { label: "Ordinary innings", plan: [[47, 1], [74, 2], [52, 3]] },
+    { label: "Two down in the powerplay", plan: [[42, 2], [70, 3], [48, 3]] },
+    { label: "Flying start", plan: [[62, 0], [78, 3], [52, 3]] },
+    { label: "Early collapse", plan: [[34, 4], [58, 2], [42, 2]] },
+    { label: "Slow start, big finish", plan: [[38, 1], [64, 1], [72, 3]] }
+  ];
+  function buildInnings(e, c, plan) {
+    let runs = 0, wkts = 0;
+    return plan.map(([r, w], i) => {
+      const out = wkts >= 10;
+      if (!out) {
+        runs += r;
+        wkts = Math.min(10, wkts + w);
+      }
+      const s = { balls: PLAN_PHASES[i].end, runs, wkts };
+      return { ...s, win: e.win(c, s), out };
+    });
+  }
+  var parLine = (e, c) => [[0, 0], ...[[36, 1], [60, 2], [90, 4], [120, 6]].map(([balls, wkts]) => [balls, e.par(c, { balls, wkts, runs: 0 })])];
+  function winBoard(e, c, over, target, side = 4, gap = 7) {
+    const at = (w, r) => e.win(c, { balls: over * 6, wkts: w, runs: r, target }), top = target != null ? target - 1 : 299;
+    const mid = Math.round(e.par(c, { balls: over * 6, wkts: Math.min(3, Math.ceil(over / 5)), runs: 0, target }));
+    const cols = [...new Set(Array.from({ length: side * 2 + 1 }, (_, i) => Math.max(0, Math.min(top, mid + (i - side) * gap))))], rows = [];
+    for (let w = 0; w < 8; w++) rows.push({ w, par: Math.round(e.par(c, { balls: over * 6, wkts: w, runs: 0, target })), p: cols.map((r, j) => {
+      var _a, _b;
+      return Math.min(at(w, r), (_b = (_a = rows[w - 1]) == null ? void 0 : _a.p[j]) != null ? _b : 1);
+    }) });
+    return { cols, rows };
   }
   return __toCommonJS(index_exports);
 })();
