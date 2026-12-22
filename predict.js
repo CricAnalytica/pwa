@@ -2,7 +2,9 @@
 // PC, as a match desk, a par board and an innings builder (engine.js, model.json and facts.json are made from CricAnalytica/app: npm run engine:phone). The PC's snapshot
 // supplies the fixtures, live scores and recent results. Works without it too, for any two teams.
 const CricPredict = (function () {
-  let E = null, F = null, loading = null, failed = false;
+  let E = null, F = null, M = null, loading = null, failed = false;
+  let kind = null, making = null;             // which engine is loaded: 'surge' for the Big Bash, 'plain' for the rest
+  let said = [undefined, undefined];          // what you've said about each side's Power Surge
   let pick = null, first = 'home', any = { comp: 'BBL', home: 'Perth Scorchers', away: 'Sydney Sixers' };
   let mode = 'desk', plan = null;
   let mine = null, redraw = () => undefined, snapNow = null;
@@ -10,10 +12,21 @@ const CricPredict = (function () {
   function load() {
     failed = false;
     loading = loading || Promise.all(['model.json', 'facts.json'].map((f) => fetch(f).then((r) => { if (!r.ok) throw new Error(f); return r.json(); })))
-      // let the "getting ready" message draw before the sums, which take about half a second
-      .then(([m, f]) => new Promise((ok) => setTimeout(() => { F = f; E = new Cric.Engine(m); ok(); }, 30)))
+      .then(([m, f]) => { F = f; M = m; })
       .catch(() => { loading = null; failed = true; }).then(() => redraw());
   }
+
+  /** Gets the engine this competition needs. Only one is kept, to go easy on the phone's memory; it takes a second or two. */
+  function ready(comp) {
+    const want = Cric.surgeComp(comp) ? 'surge' : 'plain';
+    if (kind === want) return true;
+    if (making !== want) {
+      making = want; E = null; kind = null;
+      Cric.Engine.make(M, want === 'surge').then((e) => { if (making === want) { E = e; kind = want; making = null; redraw(); } });
+    }
+    return false;
+  }
+  const reset = () => { mine = null; plan = null; said = [undefined, undefined]; };
 
   const pc = (p) => (p > 0 && p < 0.01 ? '<1' : p < 1 && p > 0.99 ? '>99' : String(Math.round(p * 100))) + '%';
   const DOWN = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -32,19 +45,20 @@ const CricPredict = (function () {
     const later = ((snapNow && snapNow.res) || []).map(([date, comp, a, b, w]) => ({ date, comp, a, b, aWon: !!w }));
     const c = Cric.contextFor(F, { comp: m.comp, bat: m[bf], bowl: m[bf === 'home' ? 'away' : 'home'], ground: m.ground, city: m.city }, Cric.ratings(F, later));
     const real = g && g.s ? { balls: g.s[0], wkts: g.s[1], runs: g.s[2], ...(g.s[3] ? { target: g.s[3] } : {}) } : START;
-    const s = mine || real, batting = s.target == null ? bf : bf === 'home' ? 'away' : 'home';
+    const x = mine || real, s = { ...x, surge: Cric.surgeComp(m.comp) ? said[x.target == null ? 0 : 1] : undefined }, batting = s.target == null ? bf : bf === 'home' ? 'away' : 'home';
     return { games, g, m, known, bf, c, real, s, batting, live: !!(g && g.s) };
   }
 
   function view(v, snap, ui) {
     const { h, card } = ui;
     redraw = ui.redraw; snapNow = snap;
-    if (!E) {
+    if (!F) {
       const box = h('div', 'empty', h('b', null, failed ? 'The predictor didn\'t load' : 'Getting the predictor ready…'), failed ? h('p', null, 'Check your connection.') : null);
       if (failed) { const b = h('button', 'big-btn', 'Try again'); b.addEventListener('click', () => { load(); redraw(); }); box.append(b); } else load();
       v.append(box); return;
     }
     const D = desk(), { m, c, s, batting } = D;
+    const wait = !ready(m.comp);
     const go = (n) => { mine = n; redraw(); };
     const mix = (p) => `color-mix(in oklab, ${p >= 0.5 ? '#0860C4' : '#D9480F'} ${Math.round(Math.min(1, Math.abs(p - 0.5) * 2.1) * 88)}%, #EDEFF3)`;
     const btn = (cls, on, ...kids) => { const b = h('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', on); return b; };
@@ -55,10 +69,10 @@ const CricPredict = (function () {
 
     // ---------- the match ----------
     const picks = D.games.map((g) => [g.id, `${g.s ? 'Live' : `${ui.dayLabel(g.d)} ${g.t}`}: ${short(g.h)} v ${short(g.a)}`]).concat([['any', 'Any two teams']]);
-    const top = h('div', 'pp-pick', sel('Match', picks, pick, (x) => { pick = x; mine = null; redraw(); }));
+    const top = h('div', 'pp-pick', sel('Match', picks, pick, (x) => { pick = x; reset(); redraw(); }));
     if (!D.g) {
       const teams = Cric.teamsIn(F, any.comp);
-      top.append(sel('Competition', COMPS, any.comp, (x) => { const t = Cric.teamsIn(F, x); any = { comp: x, home: t[0], away: t[1] }; mine = null; redraw(); }),
+      top.append(sel('Competition', COMPS, any.comp, (x) => { const t = Cric.teamsIn(F, x); any = { comp: x, home: t[0], away: t[1] }; reset(); redraw(); }),
         h('div', 'two', sel('Team', teams.filter((t) => t !== any.away).map((t) => [t, t]), any.home, (x) => { any = { ...any, home: x }; redraw(); }), sel('Against', teams.filter((t) => t !== any.home).map((t) => [t, t]), any.away, (x) => { any = { ...any, away: x }; redraw(); })),
         sel('Ground', [['', 'Average ground']].concat(Cric.groundsIn(F, any.comp).map((x) => [x, x.split('|')[0]])), any.ground || '', (x) => { any = { ...any, ground: x || undefined }; redraw(); }));
     }
@@ -66,6 +80,7 @@ const CricPredict = (function () {
     v.append(top);
     if (c.missing.length) v.append(h('p', 'waitbar', `No data for ${c.missing.join(' or ')}, so ${c.missing.length > 1 ? 'they count' : 'it counts'} as average.`));
 
+    if (wait) { v.append(h('div', 'empty', h('b', null, 'Getting the predictor ready…'))); return; }
     if (mode === 'build') { builder(v, D, ui, btn); return; }
 
     // ---------- where are we ----------
@@ -101,23 +116,34 @@ const CricPredict = (function () {
       h('div', 'two', step('runs', s.runs, 0, topRuns, 1, (n) => go({ ...s, runs: n })), step('wickets', Math.min(9, s.wkts), 0, 9, 1, (n) => go({ ...s, wkts: n }))),
       s.target != null ? step('target', s.target, s.runs + 1, 300, 1, (n) => go({ ...s, target: n })) : null));
 
+    if (E.surge && s.balls >= 60 && s.balls < 120 && s.wkts < 10) v.append(surgeCard(ui, c, s, sel));
+
     // ---------- what if ----------
     const w = Cric.whatIfs(E, c, s);
     if (w.length) v.append(card('What if, next over', h('div', 'pp-ifs', w.map((x) => { const n = Math.round(x.change * 100); return btn('', () => go(x.state), h('span', null, x.label), h('b', n >= 0 ? 'up' : 'dn', pc(x.win)), h('small', null, (n === 0 ? 'no change' : `${n > 0 ? '+' : '−'}${Math.abs(n)} points`) + (x.total ? `, heading for ${x.total}` : ''))); }))));
     const p = Cric.phaseOutcomes(E, c, s);
-    if (p) v.append(card(p.over === 6 ? 'If wickets fall in the powerplay' : `If wickets fall by over ${p.over}`, h('p', 'small', `${Cric.possessive(bat)} win chance by how many ${s.wkts ? 'more ' : ''}they lose.`),
+    if (p) v.append(card(p.over === Cric.powerplay(E) ? 'If wickets fall in the powerplay' : `If wickets fall by over ${p.over}`, h('p', 'small', `${Cric.possessive(bat)} win chance by how many ${s.wkts ? 'more ' : ''}they lose.`),
       h('div', 'pp-rows', p.rows.map((x) => { const b = h('i', 'b', h('i')); b.firstChild.style.width = x.win * 100 + '%'; return btn('', () => go(x.state), h('span', null, x.lost ? String(x.lost) : 'None'), h('span', null, b, h('small', null, `${x.runs}/${x.wkts}${x.total ? `, heading for ${x.total}` : ''} · ${pc(x.chance)} likely`)), h('b', null, pc(x.win))); }))));
 
     // ---------- how it ends ----------
     const like = s.balls >= 6 ? Cric.similar(F, s) : null;
     if (r.project && s.balls < 120) v.append(card('Where this innings ends up', h('div', 'pp-ends', [[r.project.lo, '1 in 10 below'], [r.project.mid, 'middle'], [r.project.hi, '1 in 10 above']].map(([a, b]) => h('div', null, h('b', null, a), h('small', null, b))))));
-    if (like) v.append(card('It\'s happened before', h('p', 'pp-sub', `${like.n.toLocaleString('en-GB')} real innings since 2018 were close to this, whatever the teams. ${pc(like.pct)} won${like.avg ? `, and they averaged ${like.avg}` : ''}.`)));
+    if (like) v.append(card('It\'s happened before', h('p', 'pp-sub', `${like.n.toLocaleString('en-GB')} real innings since 2018 were close to this, whatever the teams or league. ${pc(like.pct)} won${like.avg ? `, and they averaged ${like.avg}` : ''}.`)));
     const t = F.test && F.test.stages;
     v.append(h('p', 'small lead', `From ${F.matches.toLocaleString('en-GB')} men's T20s on Cricsheet, up to ${ui.day(F.upto)}.${t ? ` On ${F.test.matches.toLocaleString('en-GB')} matches it hadn't seen, its favourite won ${Math.round(t.pre.right)}% before the start and ${Math.round(t['1:10'].right)}% from 10 overs in.` : ''} It doesn't know the teams' XIs, the pitch or the weather.`));
   }
+  /** Big Bash only: has the batting side used its Power Surge? */
+  function surgeCard(ui, c, s, sel) {
+    const over = Math.floor(s.balls / 6), w = Cric.surgeWorth(E, c, s), pts = w ? Math.round(w.points * 100) : 0, used = s.surge != null && s.surge >= 0 && s.surge <= over;
+    const opts = [['', 'Not sure'], ['-1', 'Not taken yet']];
+    for (let o = 10; o <= Math.min(18, over); o++) opts.push([String(o), `Taken in overs ${o + 1} and ${o + 2}`]);
+    return ui.card('Power Surge', sel('Power Surge', opts, s.surge == null ? '' : used ? String(s.surge) : '-1', (x) => { said[s.target == null ? 0 : 1] = x === '' ? undefined : +x; redraw(); }),
+      ui.h('p', 'small pp-after', (!used && pts >= 1 ? `Still having it is worth about ${w.runs ? `${Math.round(w.runs)} runs and ` : ''}${pts} ${pts === 1 ? 'point' : 'points'} of win chance here. ` : '') + 'The live score doesn\'t say when it\'s taken, so set it if you know.'));
+  }
+
   // ---------- the par board ----------
   function board(v, D, ui, btn, mix, go, bat) {
-    const { h, card } = ui, { c, s } = D, o = Math.min(19, Math.max(1, Math.round(s.balls / 6))), g = Cric.winBoard(E, c, o, s.target, 3, 8);
+    const { h, card } = ui, { c, s } = D, o = Math.min(19, Math.max(1, Math.round(s.balls / 6))), g = Cric.winBoard(E, c, o, s.target, 3, 8, s.surge);
     const overs = h('div', 'pp-overs', Array.from({ length: 19 }, (_, i) => { const n = i + 1, b = btn(n === o ? 'on' : '', () => go({ ...s, balls: n * 6, runs: Math.round(E.par(c, { balls: n * 6, wkts: s.wkts, runs: 0, target: s.target })) }), n); b.setAttribute('aria-pressed', String(n === o)); b.setAttribute('aria-label', 'Over ' + n); return b; }));
     const near = s.balls ? g.cols.reduce((a, b) => (Math.abs(b - s.runs) < Math.abs(a - s.runs) ? b : a)) : -1;
     const grid = h('div', 'pp-heat', h('span'), g.cols.map((x) => h('span', null, x)));
@@ -138,14 +164,15 @@ const CricPredict = (function () {
   // ---------- the innings builder ----------
   function builder(v, D, ui, btn) {
     const { h, card } = ui, { m, c, bf } = D;
-    plan = plan || Cric.PLAN_STARTS[0].plan;
+    const starts = Cric.planStarts(E);
+    plan = plan || starts[0].plan;
     const pts = Cric.buildInnings(E, c, plan), par = Math.round(E.parTotal(c)), end = pts[2], d = end.runs - par, lost = plan.reduce((n, p) => n + p[1], 0), bat = short(m[bf]);
     const set = (p) => { plan = p; redraw(); }, put = (i, k, n) => () => set(plan.map((p, j) => (j === i ? p.map((x, q) => (q === k ? n : x)) : p)));
     v.append(h('div', 'card pp-hero', h('div', 'pp-sides', h('div', null, h('span', 'nm', bat + ' make'), h('b', null, end.wkts >= 10 ? end.runs : `${end.runs}/${end.wkts}`)), h('div', null, h('span', 'nm', 'and win'), h('b', null, pc(end.win)))),
       h('p', 'pp-say', d === 0 ? 'Level with par' : `${Math.abs(d)} ${d > 0 ? 'above' : 'below'} par`), h('p', 'pp-sub', `${par} is the total for an even chance.`), chart(ui.s, pts, Cric.parLine(E, c))));
-    v.append(h('div', 'chips', Cric.PLAN_STARTS.map((x) => btn('chip' + (JSON.stringify(x.plan) === JSON.stringify(plan) ? ' on' : ''), () => set(x.plan), x.label))));
+    v.append(h('div', 'chips', starts.map((x) => btn('chip' + (JSON.stringify(x.plan) === JSON.stringify(plan) ? ' on' : ''), () => set(x.plan), x.label))));
     const step = (label, val, by, max, i, k) => { const a = btn('', put(i, k, Math.max(0, val - by)), '−'), b = btn('', put(i, k, Math.min(max, val + by)), '+'); a.setAttribute('aria-label', 'Fewer ' + label); b.setAttribute('aria-label', 'More ' + label); return h('div', 'pp-step', a, h('div', null, h('b', null, val), h('small', null, label)), b); };
-    v.append(h('div', 'card', Cric.PLAN_PHASES.map((p, i) => h('div', 'pp-phase', h('div', 'pp-ph', h('b', null, p.name), h('small', null, p.overs), h('span', null, pts[i].out ? 'all out' : `${pts[i].runs}/${pts[i].wkts}, ${pc(pts[i].win)}`)),
+    v.append(h('div', 'card', Cric.planPhases(E).map((p, i) => h('div', 'pp-phase', h('div', 'pp-ph', h('b', null, p.name), h('small', null, p.overs), h('span', null, pts[i].out ? 'all out' : `${pts[i].runs}/${pts[i].wkts}, ${pc(pts[i].win)}`)),
       h('div', 'two', step('runs', plan[i][0], 2, 180, i, 0), step('wickets', plan[i][1], 1, 10 - lost + plan[i][1], i, 1)),
       i < 2 && pts[i].wkts < 10 ? btn('link small-link', () => { mine = { balls: pts[i].balls, runs: pts[i].runs, wkts: pts[i].wkts }; mode = 'desk'; redraw(); window.scrollTo(0, 0); }, 'Open this on the match desk') : null))));
   }
@@ -155,7 +182,7 @@ const CricPredict = (function () {
     const text = (t, a) => { const e = s('text', a); e.textContent = t; svg.append(e); };
     const path = (p) => p.map(([b, n], i) => (i ? 'L' : 'M') + x(b).toFixed(1) + ' ' + y(n).toFixed(1)).join('');
     for (let n = 0; n <= top; n += 50) { svg.append(s('line', { x1: L, x2: W - R, y1: y(n), y2: y(n), class: 'grid' })); text(n, { x: L - 6, y: y(n) + 4, 'text-anchor': 'end', class: 'lbl' }); }
-    [[6, '6'], [15, '15'], [20, '20 overs']].forEach(([o, t]) => text(t, { x: x(o * 6), y: H - 4, 'text-anchor': o === 20 ? 'end' : 'middle', class: 'lbl' }));
+    pts.map((p) => [p.balls / 6, p.balls === 120 ? '20 overs' : String(p.balls / 6)]).forEach(([o, t]) => text(t, { x: x(o * 6), y: H - 4, 'text-anchor': o === 20 ? 'end' : 'middle', class: 'lbl' }));
     const above = pts[1].runs >= par[3][1];
     svg.append(s('path', { d: path(par), class: 'par' })); text('Par', { x: x(60), y: y(par[2][1]) + (above ? 18 : -10), 'text-anchor': 'middle', class: 'lbl' });
     svg.append(s('path', { d: path([[0, 0]].concat(pts.map((p) => [p.balls, p.runs]))), class: 'mine' }));

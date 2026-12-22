@@ -194,3 +194,4 @@ body.noscroll { overflow: hidden; }
 .pp-build { margin-top: 10px; } .pp-build .par { fill: none; stroke: #8A90A0; stroke-width: 1.8; stroke-dasharray: 4 4; } .pp-build .mine { fill: none; stroke: var(--blue); stroke-width: 2.8; stroke-linejoin: round; } .pp-build .pt { fill: var(--blue); stroke: #fff; stroke-width: 2; } .pp-build .pl { font-size: 12px; font-weight: 700; fill: var(--ink); }
 .pp-phase { padding: 14px 0; border-bottom: 1px solid var(--line); } .pp-phase:first-child { padding-top: 2px; } .pp-phase:last-child { border: none; padding-bottom: 2px; }
 .pp-ph { display: flex; align-items: baseline; gap: 7px; margin-bottom: 9px; } .pp-ph small { font-size: 13px; color: var(--ink3); } .pp-ph span { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--ink); } .pp-phase .link { padding: 9px 0 0; }
+.pp-after { margin: 8px 0 0; }
