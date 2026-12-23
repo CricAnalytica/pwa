@@ -31,7 +31,8 @@ const CricPredict = (function () {
     return false;
   }
   let by = 0;
-  const reset = () => { mine = null; plan = null; by = 0; said = [undefined, undefined]; };
+  let taps = [];                              // the positions before each tap, for Undo
+  const reset = () => { mine = null; taps = []; plan = null; by = 0; said = [undefined, undefined]; };
 
   const pc = (p) => (p > 0 && p < 0.01 ? '<1' : p < 1 && p > 0.99 ? '>99' : String(Math.round(p * 100))) + '%';
   const DOWN = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -40,6 +41,30 @@ const CricPredict = (function () {
   let COMPS = T20S;
   const short = (t) => (odi() || Cric.teamsIn(F, 'T20I').includes(t) ? t : t.split(' ').slice(-1)[0]);
   const mins = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+
+  const scoreText = (s) => (s.balls === 0 && s.target == null ? '' : `${s.runs}/${s.wkts} (${Math.floor(s.balls / 6)}${s.balls % 6 ? '.' + (s.balls % 6) : ''} ov)${s.target != null ? `, chasing ${s.target}` : ''}`);
+
+  /** The chance for each side of a fixture now (0 to 1) and the score, for a bet logged from the Stakebook tab. Null if it can't be worked out. */
+  let spare = null;                           // [kind, engine] made for this, kept for the next bet
+  async function chances(snap, g) {
+    if (!T20S.some((c) => c[0] === g.cc)) return null;
+    const get = (f) => fetch(f).then((r) => r.json());
+    if (!files.t20) { const [m, f] = await Promise.all([get('model.json'), get('facts.json')]); files.t20 = { M: m, F: f }; }
+    const t = files.t20, want = Cric.surgeComp(g.cc) ? 'surge' : 'plain';
+    if (kind !== want && (!spare || spare[0] !== want)) spare = [want, await Cric.Engine.make(t.M, want === 'surge')];
+    const e = kind === want ? E : spare[1];
+    const rates = Cric.ratings(t.F, (snap.res || []).map(([date, comp, a, b, w]) => ({ date, comp, a, b, aWon: !!w })));
+    const s = g.s ? { balls: g.s[0], wkts: g.s[1], runs: g.s[2], ...(g.s[3] ? { target: g.s[3] } : {}) } : START;
+    let missing = false;
+    const home = (bf) => {
+      const c = Cric.contextFor(t.F, { comp: g.cc, bat: bf === 'home' ? g.h : g.a, bowl: bf === 'home' ? g.a : g.h, ground: g.g, city: g.ci }, rates);
+      if (c.missing.length) missing = true;
+      const p = Cric.read(e, c, s).win, batting = s.target == null ? bf : bf === 'home' ? 'away' : 'home';
+      return batting === 'home' ? p : 1 - p;
+    };
+    const p = g.f ? home(g.f) : (home('home') + home('away')) / 2;
+    return missing ? null : { p: { [g.h]: p, [g.a]: 1 - p }, score: scoreText(s) };
+  }
 
   /** Everything about the match on screen: teams, conditions, the real position and the one being looked at. */
   function desk() {
@@ -111,9 +136,18 @@ const CricPredict = (function () {
     }
     if (mine) hero.append(btn('pp-back', () => go(null), D.live ? 'Back to the live score' : 'Clear the score'));
     else if (D.live) hero.append(h('p', 'pp-live', `Live: ${s.runs}/${s.wkts} after ${Cric.oversText(s.balls)}, sent by your PC ${mins(D.g.sa) < 1 ? 'just now' : mins(D.g.sa) + ' min ago'}`));
+    const started = D.live || (D.g && Date.now() > Date.parse(`${D.g.d}T${D.g.t}:00`)), won = s.target != null && s.runs >= s.target, done = won || s.wkts >= 10 || s.balls >= E.balls;
+    if (D.g && ui.logBet && !(done && s.target != null)) hero.append(btn('big-btn', () => ui.logBet(D.g, { [m.home]: homeP, [m.away]: 1 - homeP }, started ? scoreText(s) : ''), 'Log a bet'));
+    if (mine && D.live) hero.append(h('p', 'pp-sub', `Your score. Your PC's last was ${D.real.runs}/${D.real.wkts} after ${Cric.oversText(D.real.balls)}.`));
     v.append(hero);
 
     if (mode === 'board') { board(v, D, ui, btn, mix, go, bat); return; }
+
+    // ---------- one tap a ball ----------
+    const tap = (n) => { taps.push(s); if (taps.length > 60) taps.shift(); go(n); };
+    const pad = h('div', 'pp-taps', [['0', 0, 1], ['1', 1, 1], ['2', 2, 1], ['3', 3, 1], ['4', 4, 1, 'four'], ['6', 6, 1, 'four'], ['Wicket', 0, 1, 'out'], ['Wide', 1, 0, 'ex'], ['No ball', 1, 0, 'ex']].map(([t, n, ball, cls]) => { const b = btn(cls || '', () => tap({ ...s, balls: s.balls + ball, runs: s.runs + n, wkts: s.wkts + (cls === 'out' ? 1 : 0) }), t); b.disabled = done; return b; }));
+    const undo = btn('ghost', () => go(taps.pop()), 'Undo'); undo.disabled = !taps.length;
+    v.append(card('Tap each ball as it happens', h('p', 'small', `${bat} ${s.runs}/${s.wkts} after ${Cric.oversText(s.balls)}`), pad, h('div', 'two pp-under', undo, done && s.target == null ? btn('ghost', () => tap({ ...START, target: s.runs + 1 }), `Chase of ${s.runs + 1}`) : null)));
 
     // ---------- set the score ----------
     const topRuns = s.target != null ? s.target - 1 : long ? 449 : 299;
@@ -235,5 +269,5 @@ const CricPredict = (function () {
     pts.forEach((p, i) => { svg.append(s('circle', { cx: x(p.balls), cy: y(p.runs), r: 4.5, class: 'pt' })); text(`${p.runs}/${p.wkts}`, { x: x(p.balls) + (i === 2 ? 3 : 0), y: y(p.runs) + (above || i === 2 ? -10 : 18), 'text-anchor': i === 2 ? 'end' : 'middle', class: 'pl' }); });
     return svg;
   }
-  return { view };
+  return { chances, view };
 })();

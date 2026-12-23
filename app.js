@@ -145,7 +145,7 @@
     const v = $('view');
     v.textContent = '';
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    if (tab === 'pred') { CricPredict.view(v, snap, { h, s, card, select, input, segmented, dayLabel, day, redraw: () => { if (tab === 'pred') render(); } }); return; }
+    if (tab === 'pred') { CricPredict.view(v, snap, { h, s, card, select, input, segmented, dayLabel, day, logBet: canLog() ? (fx, p, score) => betForm(null, { fx, p, score }) : null, redraw: () => { if (tab === 'pred') render(); } }); return; }
     if (!snap) {
       v.append(h('div', 'empty', h('b', null, 'Waiting for your PC'), h('p', null, 'Paired. The first copy arrives within a minute of CricAnalytica being open on your PC. Tap ↻ to check again.')));
       return;
@@ -240,6 +240,7 @@
     const grid = (title, label, rows, fmt) => card(title, rows.length ? table([label, 'Bets', 'Won', 'Profit', 'Return'],
       rows.map((r) => ({ muted: r.b < SMALL, cells: [fmt ? fmt(r.k) : r.k, r.b, r.w, money(r.p), roi(r.p, r.s)] }))) : h('p', 'muted', 'No settled bets yet.'));
     v.append(h('p', 'small lead', `All settled bets. Greyed rows have fewer than ${SMALL} bets, too few to read much into.`));
+    if (snap.when && snap.when.some((r) => r.k !== 'Not marked')) v.append(grid('Pre-game or in-play', 'When', snap.when));
     v.append(grid('By competition', 'Competition', snap.v >= 2 ? snap.compRows : snap.comps));
     if (snap.grades.length) v.append(grid('By grade', 'Grade', snap.grades, (k) => 'Grade ' + k));
     v.append(grid('By odds', 'Odds', snap.odds));
@@ -263,7 +264,7 @@
     let bets = snap.bets.map((b) => ({ ...b }));
     for (const { change: c } of outbox()) {
       const asBet = (f, id) => ({ id, d: f.date, cc: f.comp, c: compShort(f.comp), h: f.home, a: f.away, p: f.pick, ai: f.accountId,
-        acc: accName(f.accountId), o: f.odds, s: f.stake, st: f.status, pr: 0, n: f.notes, fx: f.fixtureId });
+        acc: accName(f.accountId), o: f.odds, s: f.stake, st: f.status, pr: 0, n: f.notes, fx: f.fixtureId, w: f.when, sc: f.score, my: f.myProb, mp: f.modelProb });
       if (c.t === 'add') bets = [asBet(c.bet, c.betId), ...bets.filter((b) => b.id !== c.betId)];
       if (c.t === 'edit') bets = bets.map((b) => (b.id === c.betId ? { ...asBet(c.bet, b.id), g: b.g } : b));
       if (c.t === 'settle') bets = bets.map((b) => (b.id === c.betId ? { ...b, st: c.status } : b));
@@ -406,11 +407,12 @@
     return row;
   }
 
-  /** New bet, or edit one (bet = a snapshot bet). */
-  function betForm(bet) {
+  /** New bet, or edit one (bet = a snapshot bet). `from`: opened from the Predictor, with the fixture, each side's chance and the score. */
+  function betForm(bet, from) {
     const f = bet
-      ? { fixtureId: bet.fx, date: bet.d, comp: bet.cc, home: bet.h, away: bet.a, pick: bet.p, accountId: bet.ai, odds: String(bet.o), stake: String(bet.s), status: bet.st, notes: bet.n || '' }
-      : { fixtureId: undefined, date: todayIso(), comp: (snap.comps[0] || {}).code || 'BBL', home: '', away: '', pick: '', accountId: (snap.accounts[0] || {}).id, odds: '', stake: '', status: 'open', notes: '' };
+      ? { fixtureId: bet.fx, date: bet.d, comp: bet.cc, home: bet.h, away: bet.a, pick: bet.p, accountId: bet.ai, odds: String(bet.o), stake: String(bet.s), status: bet.st, notes: bet.n || '', when: bet.w || '', score: bet.sc || '', my: bet.my == null ? '' : String(bet.my) }
+      : { fixtureId: undefined, date: todayIso(), comp: (snap.comps[0] || {}).code || 'BBL', home: '', away: '', pick: '', accountId: (snap.accounts[0] || {}).id, odds: '', stake: '', status: 'open', notes: '', when: 'pre', score: '', my: '' };
+    let model = bet && bet.mp != null ? { [bet.p]: bet.mp / 100 } : null;      // the predictor's chance for each side
     const body = h('div', 'form');
     const err = h('p', 'msg bad');
 
@@ -426,7 +428,7 @@
         fixtures.forEach((x) => {
           const b = h('button', 'fix' + (f.fixtureId === x.id ? ' on' : ''), h('b', null, `${x.h} v ${x.a}`), h('span', null, `${dayLabel(x.d)} ${x.t} · ${x.c}`));
           b.type = 'button';
-          b.addEventListener('click', () => { Object.assign(f, { fixtureId: x.id, date: x.d, comp: x.cc, home: x.h, away: x.a, pick: '' }); drawMatch(); drawTeams(); });
+          b.addEventListener('click', () => { Object.assign(f, { fixtureId: x.id, date: x.d, comp: x.cc, home: x.h, away: x.a, pick: '' }); chosen(x); drawMatch(); drawTeams(); });
           list.append(b);
         });
         const other = h('button', 'link small-link', 'Another match…');
@@ -453,13 +455,42 @@
       teamsBox.textContent = '';
       const teams = [f.home.trim(), f.away.trim()].filter(Boolean);
       if (teams.length < 2) { teamsBox.append(field('Team you backed', h('p', 'muted', 'Choose the match first.'))); return; }
-      teamsBox.append(field('Team you backed', segmented(teams.map((t) => [t, t]), f.pick, (v) => { f.pick = v; })));
+      teamsBox.append(field('Team you backed', segmented(teams.map((t) => [t, t]), f.pick, (v) => { f.pick = v; showNeed(); })));
     }
-    drawMatch(); drawTeams();
+    // in-play once it's started; the predictor's chance is worked out while the form is filled in
+    const isOn = (x) => !!x.s || Date.now() > Date.parse(`${x.d}T${x.t}:00`);
+    function chosen(x, given) {
+      model = null; modelAt = ''; f.when = isOn(x) ? 'live' : 'pre'; f.score = '';
+      if (given) { model = given.p; modelAt = f.score = given.score; if (given.score) f.when = 'live'; }
+      else CricPredict.chances(snap, x).then((r) => { if (r && f.fixtureId === x.id) { model = r.p; modelAt = r.score; if (!f.score && r.score) f.score = r.score; drawWhen(); showNeed(); } }).catch(() => undefined);
+      drawWhen(); showNeed();
+    }
+    const whenBox = h('div', 'form');
+    function drawWhen() {
+      whenBox.textContent = '';
+      whenBox.append(field('When', segmented([['pre', 'Pre-game'], ['live', 'In-play']], f.when, (x) => { f.when = x; showNeed(); setTimeout(drawWhen); })));
+      if (f.when === 'live') { const sc = input('text', f.score, { placeholder: 'e.g. 84/2 (10.1 ov)' }); sc.addEventListener('input', () => { f.score = sc.value; showNeed(); }); whenBox.append(field('Score when you bet', sc)); }
+    }
+    const my = input('text', f.my, { placeholder: 'Optional, e.g. 62', inputmode: 'decimal' }); my.addEventListener('input', () => { f.my = my.value; showNeed(); });
+    const myNum = () => { const n = Number(String(f.my).replace('%', '').replace(',', '.')); return String(f.my).trim() && n > 0 && n < 100 ? n : null; };
+    // the predictor's chance only belongs to a bet made at the moment it's for: before the start, or at this score
+    let modelAt = '';
+    const fits = () => (bet ? f.pick === bet.p : f.when === 'live' ? !!modelAt && f.score.trim() === modelAt : !modelAt);
+    const need = h('div', 'need');
+    function showNeed() {
+      need.textContent = '';
+      const o = parseOdds(f.odds), fee = (snap.accounts.find((a) => a.id === f.accountId) || {}).c || 0, n = o > 1 ? 100 / (1 + (o - 1) * (1 - fee / 100)) : null, p = model && fits() && model[f.pick] != null ? model[f.pick] * 100 : null, tone2 = (x) => (n == null ? '' : x > n ? 'pos' : 'neg');
+      if (n != null) need.append(h('span', null, 'Odds need ', h('b', null, Math.round(n) + '%')));
+      if (myNum() != null) need.append(h('span', null, 'You ', h('b', tone2(myNum()), Math.round(myNum()) + '%')));
+      if (p != null) need.append(h('span', null, 'Predictor ', h('b', tone2(p), Math.round(p) + '%')));
+      need.hidden = !need.childNodes.length;
+    }
+    if (from) { const x = from.fx; Object.assign(f, { fixtureId: x.id, date: x.d, comp: x.cc, home: x.h, away: x.a, pick: '' }); chosen(x, from); }
+    drawMatch(); drawTeams(); drawWhen(); showNeed();
 
     const stake = input('text', f.stake, { placeholder: 'Any amount', inputmode: 'decimal' });
     stake.addEventListener('input', () => { f.stake = stake.value; showHint(); });
-    const acc = select(snap.accounts.map((a) => [a.id, a.name]), f.accountId); acc.addEventListener('change', () => { f.accountId = acc.value; });
+    const acc = select(snap.accounts.map((a) => [a.id, a.name]), f.accountId); acc.addEventListener('change', () => { f.accountId = acc.value; showNeed(); });
     const odds = input('text', f.odds, { placeholder: 'e.g. 1.85', inputmode: 'decimal', autocapitalize: 'off', autocorrect: 'off' });
     const oddsHint = h('span', 'hint');
     function showHint() {
@@ -467,11 +498,11 @@
       oddsHint.textContent = !odds.value.trim() ? 'Decimal, as shown on the exchange' : !(o > 1) ? 'Not recognised yet'
         : `${o.toFixed(2)} decimal · a ${(100 / o).toFixed(1)}% chance` + (st > 0 ? ` · returns £${(st * o).toFixed(2)} before commission` : '');
     }
-    odds.addEventListener('input', () => { f.odds = odds.value; showHint(); });
+    odds.addEventListener('input', () => { f.odds = odds.value; showHint(); showNeed(); });
     showHint();
     const notes = h('textarea'); notes.value = f.notes; notes.placeholder = 'Optional'; notes.addEventListener('input', () => { f.notes = notes.value; });
 
-    body.append(matchBox, teamsBox, field('Account', acc), h('div', 'two', field('Exchange odds', odds), field('Stake (£)', stake)), oddsHint);
+    body.append(matchBox, teamsBox, h('div', 'two', field('Exchange odds', odds), field('Stake (£)', stake)), oddsHint, whenBox, field('Your chance (%)', my), need, field('Account', acc));
     let status = null;
     if (bet) {
       status = select([['open', 'Not settled yet'], ['won', 'Won'], ['lost', 'Lost'], ['void', 'Void']], f.status);
@@ -491,8 +522,11 @@
       if (!f.accountId) return (err.textContent = 'Add an account on the PC first.');
       if (!(o > 1)) return (err.textContent = 'Enter the exchange odds, e.g. 3.25.');
       if (!(st > 0)) return (err.textContent = 'Enter your stake: any amount above £0.');
+      if (String(f.my).trim() && myNum() == null) return (err.textContent = 'Your chance should be between 1 and 99%, or leave it empty.');
       const fields = { date: f.date, comp: f.comp, home: f.home.trim(), away: f.away.trim(), pick: f.pick.trim(), accountId: f.accountId,
-        odds: o, stake: st, status: f.status, notes: f.notes.trim() || undefined, fixtureId: f.fixtureId };
+        odds: o, stake: st, status: f.status, notes: f.notes.trim() || undefined, fixtureId: f.fixtureId,
+        when: f.when || null, score: f.when === 'live' && f.score.trim() ? f.score.trim() : null, myProb: myNum(),
+        ...(!bet && f.fixtureId && model && fits() && model[f.pick] != null ? { modelProb: Math.round(model[f.pick] * 1000) / 10 } : {}) };
       const at = new Date().toISOString();
       const change = bet ? { id: CricSync.newId('c'), at, t: 'edit', betId: bet.id, bet: fields } : { id: CricSync.newId('c'), at, t: 'add', betId: CricSync.newId('bet_p'), bet: fields };
       close();
@@ -509,6 +543,7 @@
       h('div', 'l1', h('b', 'pick', b.p), b.st === 'open' ? h('span', 'tag open', 'Open') : b.st === 'void' ? h('span', 'tag', 'Void') : b.pending ? h('span', 'tag', b.st === 'won' ? 'Won' : 'Lost') : h('b', tone(b.pr), signed(b.pr))),
       h('div', 'l2', `${opp} · ${b.c} · ${day(b.d)}`),
       h('div', 'l3', `${b.o.toFixed(2)} · ${gbp(b.s, b.s % 1 ? 2 : 0)} stake · ${b.acc}${b.g ? ' · grade ' + b.g : ''}`),
+      b.w ? h('div', 'l3', (b.w === 'live' ? 'In-play' + (b.sc ? ' at ' + b.sc : '') : 'Pre-game') + (b.my != null ? ` · you said ${Math.round(b.my)}%` : '') + (b.mp != null ? ` · predictor ${Math.round(b.mp)}%` : '')) : null,
       b.n ? h('div', 'l3', b.n) : null,
       b.pending ? h('p', 'small', b.pending.replace(' · ', ': ') + '.') : null));
     let close;
