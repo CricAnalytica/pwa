@@ -199,3 +199,10 @@ body.noscroll { overflow: hidden; }
 .pp-bq { display: flex; align-items: center; gap: 14px; margin: 2px 0 8px; } .pp-bq b { font-size: 54px; line-height: 1; letter-spacing: -.045em; font-weight: 750; } .pp-bq span { font-size: 15px; line-height: 1.4; font-weight: 600; color: var(--ink); }
 .pp-hero .pp-ov { display: block; margin: 14px 0; } .pp-hero .big-btn { width: 100%; margin-top: 4px; }
 .pp-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; } .pp-vs > div { background: var(--bg2); border-radius: 11px; padding: 10px 12px; } .pp-vs span { font-size: 13px; display: block; } .pp-vs b { font-size: 26px; color: var(--ink2); } .pp-vs .win { background: var(--sky); } .pp-vs .win b { color: var(--blue); }
+/* ODIs and Tests */
+.pp-fmt { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; } .pp-fmt button { min-height: 44px; border: 1.5px solid var(--line); border-radius: 11px; background: #fff; font-size: 16px; font-weight: 700; color: var(--ink2); } .pp-fmt .on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.pp-sides.three b { font-size: 38px; } .pp-sides.three > div:nth-child(2) { align-items: center; } .pp-split .draw { background: #B9BEC9; } .pp-split i { min-width: 0; }
+.pp-inn { margin: 0; } .pp-inn b { display: block; font-size: 16px; color: var(--ink); } .pp-inn small { font-size: 13px; color: var(--ink3); }
+.pp-step input { width: 100%; border: none; background: none; padding: 0; text-align: center; font: inherit; font-size: 21px; font-weight: 700; color: var(--ink); }
+.pp-act { min-height: 44px; border: 1.5px solid var(--blue); background: #fff; color: var(--blue); border-radius: 10px; font-size: 15px; font-weight: 700; }
+.pp-par { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; } .pp-par button { border: 1.5px solid var(--line); border-radius: 11px; background: #fff; padding: 8px 12px; text-align: left; color: var(--ink); } .pp-par small { display: block; font-size: 12.5px; color: var(--ink3); } .pp-par b { font-size: 21px; } .pp-par .on { border-color: var(--blue); background: var(--sky); }
