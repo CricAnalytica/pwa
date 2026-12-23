@@ -388,8 +388,10 @@
   }
   function input(type, value, attrs) {
     const i = h('input');
-    i.type = type; i.value = value == null ? '' : value;
+    i.type = type;
+    // limits first: a slider given 110 before it knows it goes past 100 would stop at 100
     Object.entries(attrs || {}).forEach(([k, val]) => i.setAttribute(k, val));
+    i.value = value == null ? '' : value;
     return i;
   }
   function select(options, value) {
