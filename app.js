@@ -1,5 +1,5 @@
 // CricAnalytica phone app: pair with the desktop app once, then show the snapshot it sends (P/L, Stakebook and
-// Dashboard). Every number is worked out on the PC (src/data/phone.ts); this only displays it. When the PC has a
+// Dashboard) and the Predictor (predict.js). Every number is worked out on the PC (src/data/phone.ts); this only displays it. When the PC has a
 // private GitHub repo set up, bets can also be logged, settled, edited and deleted here: each change goes to the repo,
 // the PC applies it (src/data/phoneOps.ts) and sends back a fresh snapshot saying how it went.
 (function () {
@@ -144,6 +144,8 @@
   function render() {
     const v = $('view');
     v.textContent = '';
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'pred') { CricPredict.view(v, snap, { h, s, card, select, input, segmented, dayLabel, day, redraw: () => { if (tab === 'pred') render(); } }); return; }
     if (!snap) {
       v.append(h('div', 'empty', h('b', null, 'Waiting for your PC'), h('p', null, 'Paired. The first copy arrives within a minute of CricAnalytica being open on your PC. Tap ↻ to check again.')));
       return;
@@ -153,7 +155,6 @@
     if (tab === 'pnl') pnlView(v);
     if (tab === 'book') bookView(v);
     if (tab === 'dash') dashView(v);
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   }
 
   function pnlView(v) {
@@ -387,8 +388,10 @@
   }
   function input(type, value, attrs) {
     const i = h('input');
-    i.type = type; i.value = value == null ? '' : value;
+    i.type = type;
+    // limits first: a slider given 110 before it knows it goes past 100 would stop at 100
     Object.entries(attrs || {}).forEach(([k, val]) => i.setAttribute(k, val));
+    i.value = value == null ? '' : value;
     return i;
   }
   function select(options, value) {
