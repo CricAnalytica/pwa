@@ -759,13 +759,13 @@ var Cric = (() => {
     });
     return out;
   }
-  function parseScore(t) {
+  function parseScore(t, all = 120) {
     var _a;
     const m = /^\s*(\d+)\s*(?:\/\s*(\d+))?\s*(?:\((\d+)(?:\.(\d))?\s*ov(?:ers?)?\))?/i.exec(t != null ? t : "");
     if (!m) return null;
-    const wkts = m[2] == null ? 10 : Math.min(10, +m[2]), balls = m[3] == null ? 120 : Math.min(120, +m[3] * 6 + Math.min(5, +((_a = m[4]) != null ? _a : 0)));
+    const wkts = m[2] == null ? 10 : Math.min(10, +m[2]), balls = m[3] == null ? all : Math.min(all, +m[3] * 6 + Math.min(5, +((_a = m[4]) != null ? _a : 0)));
     if (m[3] == null && +m[1] === 0 && wkts === 0) return { runs: 0, wkts: 0, balls: 0, done: false };
-    return { runs: +m[1], wkts, balls, done: m[3] == null || wkts >= 10 || balls >= 120 };
+    return { runs: +m[1], wkts, balls, done: m[3] == null || wkts >= 10 || balls >= all };
   }
   function surgeWorth(e, c, s) {
     if (!e.surge || s.balls < 72 || s.balls >= 114 || s.wkts >= 10) return null;
