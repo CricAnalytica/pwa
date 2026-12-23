@@ -206,3 +206,11 @@ body.noscroll { overflow: hidden; }
 .pp-step input { width: 100%; border: none; background: none; padding: 0; text-align: center; font: inherit; font-size: 21px; font-weight: 700; color: var(--ink); }
 .pp-act { min-height: 44px; border: 1.5px solid var(--blue); background: #fff; color: var(--blue); border-radius: 10px; font-size: 15px; font-weight: 700; }
 .pp-par { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; } .pp-par button { border: 1.5px solid var(--line); border-radius: 11px; background: #fff; padding: 8px 12px; text-align: left; color: var(--ink); } .pp-par small { display: block; font-size: 12.5px; color: var(--ink3); } .pp-par b { font-size: 21px; } .pp-par .on { border-color: var(--blue); background: var(--sky); }
+
+/* one tap a ball */
+.pp-taps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.pp-taps button { height: 56px; border: 1.5px solid var(--line); border-radius: 11px; background: #fff; color: var(--ink); font-size: 21px; font-weight: 700; touch-action: manipulation; }
+.pp-taps button:active { background: var(--sky); } .pp-taps button:disabled, .pp-under button:disabled { opacity: .4; }
+.pp-taps .four { background: #EAF3FE; color: var(--blue); } .pp-taps .out { background: #FDECEC; color: #B0141C; font-size: 16px; } .pp-taps .ex { font-size: 16px; }
+.pp-under { margin-top: 10px; }
+.need { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 12px; border-radius: 10px; background: #F1F4F8; font-size: 15px; } .need[hidden] { display: none; }
