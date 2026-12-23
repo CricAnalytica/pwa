@@ -64,8 +64,9 @@ const CricPredict = (function () {
     const btn = (cls, on, ...kids) => { const b = h('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', on); return b; };
     const sel = (label, options, value, on) => { const e = ui.select(options, value); e.setAttribute('aria-label', label); e.addEventListener('change', () => on(e.value)); return h('div', 'f', e); };
 
-    const modes = h('div', 'pp-modes', [['desk', 'Match desk'], ['board', 'Par board'], ['build', 'Builder']].map(([k, t]) => { const b = btn(mode === k ? 'on' : '', () => { mode = k; redraw(); }, t); b.setAttribute('aria-pressed', String(mode === k)); return b; }));
+    const modes = h('div', 'pp-modes', [['desk', 'Desk'], ['board', 'Par board'], ['build', 'Builder'], ['blind', 'Blind test']].map(([k, t]) => { const b = btn(mode === k ? 'on' : '', () => { mode = k; redraw(); }, t); b.setAttribute('aria-pressed', String(mode === k)); return b; }));
     v.append(modes);
+    if (mode === 'blind') { blindTest(v, ui, btn); return; }
 
     // ---------- the match ----------
     const picks = D.games.map((g) => [g.id, `${g.s ? 'Live' : `${ui.dayLabel(g.d)} ${g.t}`}: ${short(g.h)} v ${short(g.a)}`]).concat([['any', 'Any two teams']]);
@@ -130,7 +131,7 @@ const CricPredict = (function () {
     if (r.project && s.balls < 120) v.append(card('Where this innings ends up', h('div', 'pp-ends', [[r.project.lo, '1 in 10 below'], [r.project.mid, 'middle'], [r.project.hi, '1 in 10 above']].map(([a, b]) => h('div', null, h('b', null, a), h('small', null, b))))));
     if (like) v.append(card('It\'s happened before', h('p', 'pp-sub', `${like.n.toLocaleString('en-GB')} real innings since 2018 were close to this, whatever the teams or league. ${pc(like.pct)} won${like.avg ? `, and they averaged ${like.avg}` : ''}.`)));
     const t = F.test && F.test.stages;
-    v.append(h('p', 'small lead', `From ${F.matches.toLocaleString('en-GB')} men's T20s on Cricsheet, up to ${ui.day(F.upto)}.${t ? ` On ${F.test.matches.toLocaleString('en-GB')} matches it hadn't seen, its favourite won ${Math.round(t.pre.right)}% before the start and ${Math.round(t['1:10'].right)}% from 10 overs in.` : ''} It doesn't know the teams' XIs, the pitch or the weather.`));
+    v.append(h('p', 'small lead', `From ${F.matches.toLocaleString('en-GB')} men's T20s on Cricsheet, up to ${ui.day(F.upto)}.${t ? ` On ${F.test.matches.toLocaleString('en-GB')} matches it hadn't seen, its favourite won ${Math.round(t.pre.right)}% before the start and ${Math.round(t.all.right)}% at random moments during play.` : ''} It doesn't know the teams' XIs, the pitch or the weather.`));
   }
   /** Big Bash only: has the batting side used its Power Surge? */
   function surgeCard(ui, c, s, sel) {
@@ -159,6 +160,33 @@ const CricPredict = (function () {
       const rows = [0, 1, 2, 3, 4].map((w) => [w, Cric.historyAt(F, 'ALL', o, w)]).filter((x) => x[1]);
       v.append(card(`What really happened, ${o} ${o === 1 ? 'over' : 'overs'} in`, h('div', 'pp-rows', rows.map(([w, x]) => { const b = h('i', 'b', h('i')); b.firstChild.style.width = x.won * 100 + '%'; return h('div', null, h('span', null, w + ' dn'), h('span', null, b, h('small', null, `${x.n.toLocaleString('en-GB')} innings, ${x.runs} then, ${x.fin} final`)), h('b', null, pc(x.won))); })), h('p', 'small', 'Top-level men\'s T20 since 2018. The bar is how many won.')));
     }
+  }
+
+  // ---------- the blind test: you against the predictor on real moments, names and result hidden ----------
+  const GAME = 'cricanalytica-blind-test';
+  let blind = null, blindLoading = false, game = null, at = null, you = 50, locked = false;
+  const saveGame = () => { try { localStorage.setItem(GAME, JSON.stringify(game)); } catch (_) { /* not kept */ } };
+  function blindTest(v, ui, btn) {
+    const { h, card } = ui;
+    if (!blind) {
+      if (!blindLoading) { blindLoading = true; fetch('blind.json').then((r) => r.json()).then((x) => { blind = x; }).catch(() => undefined).then(() => { blindLoading = false; if (blind) redraw(); else v.append(h('p', 'waitbar', 'The matches didn\'t load. Check your connection and tap Blind test again.')); }); }
+      v.append(h('div', 'empty', h('b', null, 'Finding real matches…'))); return;
+    }
+    if (!game) { try { game = JSON.parse(localStorage.getItem(GAME) || 'null'); } catch (_) { game = null; } if (!game || !Array.isArray(game.seen)) game = Cric.newGame(); }
+    if (at == null) at = Cric.pick(game, blind.length, Math.random());
+    const m = Cric.moment(blind[at], at), need = m.target != null ? m.target - m.runs : null, comp = (COMPS.find((c) => c[0] === m.comp) || [])[1];
+    const range = ui.input('range', you, { min: 1, max: 99, 'aria-label': 'Your chance for the batting side' }), now = h('b', null, you + '%');
+    range.disabled = locked; range.addEventListener('input', () => { you = +range.value; now.textContent = you + '%'; });
+    const box = h('div', 'card pp-hero', h('p', 'small', comp), h('div', 'pp-bq', h('b', null, `${m.runs}/${m.wkts}`), h('span', null, `after ${Cric.oversText(m.balls)} overs`, h('br'), need != null ? `need ${need} off ${120 - m.balls}` : 'first innings')),
+      h('p', 'pp-sub', `${Cric.edgeText(m.edge)}. Average sides would be expected to make about ${Math.round(m.mu)} batting first here.${m.comp === 'BBL' && m.balls >= 60 ? ` Power Surge: ${m.surge < 0 ? 'still to come' : 'taken or on now'}.` : ''}`),
+      h('label', 'pp-ov', h('span', null, 'Will the batting side win?', now), range));
+    const vs = (a, x, b, y) => h('div', 'pp-vs', h('div', x > y ? 'win' : '', h('span', null, a), h('b', null, x)), h('div', y > x ? 'win' : '', h('span', null, b), h('b', null, y)));
+    if (!locked) box.append(btn('big-btn', () => { game = Cric.play(game, at, m, you / 100); saveGame(); locked = true; redraw(); }, 'Lock it in'));
+    else box.append(h('p', 'pp-say', m.won ? 'They won' : 'They lost'), h('p', 'pp-sub', `${m.bat} against ${m.bowl}, ${ui.day(m.date)} ${m.date.slice(0, 4)}, ${m.ground}. ${m.result}.`),
+      vs(`You said ${you}%`, Cric.points(you / 100, m.won), `Predictor said ${Math.round(m.model * 100)}%`, Cric.points(m.model, m.won)), btn('big-btn', () => { at = null; you = 50; locked = false; redraw(); window.scrollTo(0, 0); }, 'Next moment'));
+    v.append(box);
+    if (game.n) v.append(card('You against the predictor', vs('Your average', +(game.you / game.n).toFixed(1), 'Predictor', +(game.model / game.n).toFixed(1)), h('p', 'small pp-after', `${game.n} played. You scored higher on ${game.beat}.${game.n < 30 ? ' Give it 30 or more before reading much into it.' : ''}`), btn('link small-link', () => { game = Cric.newGame(); saveGame(); redraw(); }, 'Start again')));
+    v.append(h('p', 'small lead', 'Real matches from 2025 and 2026, stopped at a random ball. The predictor\'s answers come from a version that had only seen games before 2025. 100 points for certain and right, 0 for certain and wrong, 75 for sitting on 50%.'));
   }
 
   // ---------- the innings builder ----------

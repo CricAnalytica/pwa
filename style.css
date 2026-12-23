@@ -195,3 +195,7 @@ body.noscroll { overflow: hidden; }
 .pp-phase { padding: 14px 0; border-bottom: 1px solid var(--line); } .pp-phase:first-child { padding-top: 2px; } .pp-phase:last-child { border: none; padding-bottom: 2px; }
 .pp-ph { display: flex; align-items: baseline; gap: 7px; margin-bottom: 9px; } .pp-ph small { font-size: 13px; color: var(--ink3); } .pp-ph span { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--ink); } .pp-phase .link { padding: 9px 0 0; }
 .pp-after { margin: 8px 0 0; }
+.pp-modes button { font-size: 13.5px; padding: 0 2px; }
+.pp-bq { display: flex; align-items: center; gap: 14px; margin: 2px 0 8px; } .pp-bq b { font-size: 54px; line-height: 1; letter-spacing: -.045em; font-weight: 750; } .pp-bq span { font-size: 15px; line-height: 1.4; font-weight: 600; color: var(--ink); }
+.pp-hero .pp-ov { display: block; margin: 14px 0; } .pp-hero .big-btn { width: 100%; margin-top: 4px; }
+.pp-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; } .pp-vs > div { background: var(--bg2); border-radius: 11px; padding: 10px 12px; } .pp-vs span { font-size: 13px; display: block; } .pp-vs b { font-size: 26px; color: var(--ink2); } .pp-vs .win { background: var(--sky); } .pp-vs .win b { color: var(--blue); }

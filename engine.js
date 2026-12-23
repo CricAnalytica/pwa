@@ -28,17 +28,23 @@ var Cric = (() => {
     buildInnings: () => buildInnings,
     contextFor: () => contextFor,
     duelsFor: () => duelsFor,
+    edgeText: () => edgeText,
     findGround: () => findGround,
     findTeam: () => findTeam,
     groundsIn: () => groundsIn,
     historyAt: () => historyAt,
+    moment: () => moment,
+    newGame: () => newGame,
     oversText: () => oversText,
     parLine: () => parLine,
     parSheet: () => parSheet,
     parseScore: () => parseScore,
     phaseOutcomes: () => phaseOutcomes,
+    pick: () => pick,
     planPhases: () => planPhases,
     planStarts: () => planStarts,
+    play: () => play,
+    points: () => points,
     possessive: () => possessive,
     powerplay: () => powerplay,
     ratings: () => ratings,
@@ -364,6 +370,7 @@ var Cric = (() => {
     /** Weighs each level by how likely it makes this position. A position almost never seen (100 off two overs) is read as
      *  the nearest one that is, so it still points the right way. */
     learn(w, F, bases, x, usual, lo, hi) {
+      var _a;
       const L = new Float64Array(NL);
       for (let i = 0; i < 150; i++) {
         let top = 0;
@@ -374,7 +381,8 @@ var Cric = (() => {
         if (top > 1e-6 || Math.abs(x - usual) < 2) break;
         x += x > usual ? -2 : 2;
       }
-      for (let l = 0; l < NL; l++) w[l] *= L[l];
+      const t = (_a = this.m.tune.trust) != null ? _a : 1;
+      for (let l = 0; l < NL; l++) w[l] *= L[l] ** t;
       return this.norm(w);
     }
     means(c) {
@@ -783,6 +791,28 @@ var Cric = (() => {
       return Math.min(at(w, r), (_b = (_a = rows[w - 1]) == null ? void 0 : _a.p[j]) != null ? _b : 1);
     }) });
     return { cols, rows };
+  }
+
+  // src/engine/blind.ts
+  function moment(r, i) {
+    const [date, comp, ground, a, b, mu, gap, inn, balls, runs, wkts, surge, model, won, s] = r;
+    const first = `${a} ${s[0]}${s[1] < 10 ? "/" + s[1] : ""}`, second = `${b} ${s[2]}${s[3] < 10 ? "/" + s[3] : ""}`;
+    return { key: `${date}|${a}|${inn}|${i}`, date, comp, ground, bat: inn ? b : a, bowl: inn ? a : b, mu, edge: inn ? -gap : gap, inn: inn ? 2 : 1, balls, runs, wkts, surge, model, won, result: `${first}, ${second}`, ...inn ? { target: s[0] + 1 } : {} };
+  }
+  var points = (p, won) => Math.round(100 * (1 - (p - won) ** 2));
+  var edgeText = (edge) => {
+    const a = Math.abs(edge);
+    return a < 35 ? "The sides are rated about level" : `The batting side is rated ${a < 100 ? "a bit" : a < 200 ? "clearly" : "much"} ${edge > 0 ? "stronger" : "weaker"}`;
+  };
+  var newGame = () => ({ you: 0, model: 0, n: 0, beat: 0, seen: [] });
+  function pick(g, count, random) {
+    const left = Array.from({ length: count }, (_, i) => i).filter((i) => !g.seen.includes(i));
+    const from = left.length ? left : Array.from({ length: count }, (_, i) => i);
+    return from[Math.min(from.length - 1, Math.floor(random * from.length))];
+  }
+  function play(g, i, m, you) {
+    const a = points(you, m.won), b = points(m.model, m.won);
+    return { you: g.you + a, model: g.model + b, n: g.n + 1, beat: g.beat + (a > b ? 1 : 0), seen: g.seen.includes(i) ? [i] : [...g.seen, i] };
   }
   return __toCommonJS(index_exports);
 })();

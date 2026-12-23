@@ -3,7 +3,7 @@
 importScripts('db.js');
 
 const CACHE = 'cricanalytica-v5';
-const SHELL = ['./', 'index.html', 'app.js', 'predict.js', 'engine.js', 'model.json', 'facts.json', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
+const SHELL = ['./', 'index.html', 'app.js', 'predict.js', 'engine.js', 'model.json', 'facts.json', 'blind.json', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
