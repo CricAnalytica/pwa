@@ -455,6 +455,7 @@
       teamsBox.textContent = '';
       const teams = [f.home.trim(), f.away.trim()].filter(Boolean);
       if (teams.length < 2) { teamsBox.append(field('Team you backed', h('p', 'muted', 'Choose the match first.'))); return; }
+      if (f.comp === 'TEST') teams.push('Draw');
       teamsBox.append(field('Team you backed', segmented(teams.map((t) => [t, t]), f.pick, (v) => { f.pick = v; showNeed(); })));
     }
     // in-play once it's started; the predictor's chance is worked out while the form is filled in
