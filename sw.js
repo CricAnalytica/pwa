@@ -2,8 +2,8 @@
 // notification (and keeps it in db.js), though the desktop app stopped sending pushes in version 2.0.
 importScripts('db.js');
 
-const CACHE = 'cricanalytica-v9';
-const SHELL = ['./', 'index.html', 'app.js', 'predict.js', 'predict-test.js', 'engine.js', 'model.json', 'facts.json', 'blind.json', 'odi.json', 'odi-blind.json', 'tests.json', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
+const CACHE = 'cricanalytica-v10';
+const SHELL = ['./', 'index.html', 'app.js', 'predict.js', 'predict-test.js', 'engine.js', 'model.json', 'facts.json', 'blind.json', 'odi.json', 'odi-blind.json', 'tests.json', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-700.woff2', 'fonts/barlow-condensed-700.woff2', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
