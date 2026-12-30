@@ -37,7 +37,7 @@ const CricPredict = (function () {
   const pc = (p) => (p > 0 && p < 0.01 ? '<1' : p < 1 && p > 0.99 ? '>99' : String(Math.round(p * 100))) + '%';
   const DOWN = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const START = { balls: 0, wkts: 0, runs: 0 };
-  const T20S = [['BBL', 'Big Bash'], ['SA20', 'SA20'], ['SSM', 'Super Smash'], ['T20I', 'T20 internationals']], ODIS = [['ODI', 'ODIs']];
+  const T20S = [['BBL', 'Big Bash'], ['SA20', 'SA20'], ['T20I', 'T20 internationals']], ODIS = [['ODI', 'ODIs']];
   let COMPS = T20S;
   const short = (t) => (odi() || Cric.teamsIn(F, 'T20I').includes(t) ? t : t.split(' ').slice(-1)[0]);
   const mins = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
@@ -221,7 +221,7 @@ const CricPredict = (function () {
   function blindTest(v, ui, btn) {
     const { h, card } = ui;
     if (!blind) {
-      if (!blindLoading) { blindLoading = true; const k = fmt; fetch(odi() ? 'odi-blind.json' : 'blind.json').then((r) => r.json()).then((x) => { if (fmt === k) blind = x; }).catch(() => undefined).then(() => { blindLoading = false; if (blind || fmt !== k) redraw(); else v.append(h('p', 'waitbar', 'The matches didn\'t load. Check your connection and tap Blind test again.')); }); }
+      if (!blindLoading) { blindLoading = true; const k = fmt; fetch(odi() ? 'odi-blind.json' : 'blind.json').then((r) => r.json()).then((x) => { if (fmt === k) blind = x.filter((r) => COMPS.some((c) => c[0] === r[1])); }).catch(() => undefined).then(() => { blindLoading = false; if (blind || fmt !== k) redraw(); else v.append(h('p', 'waitbar', 'The matches didn\'t load. Check your connection and tap Blind test again.')); }); }
       v.append(h('div', 'empty', h('b', null, 'Finding real matches…'))); return;
     }
     if (!game) { try { game = JSON.parse(localStorage.getItem(GAME()) || 'null'); } catch (_) { game = null; } if (!game || !Array.isArray(game.seen)) game = Cric.newGame(); }
