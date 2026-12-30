@@ -2,11 +2,12 @@
 // notification (and keeps it in db.js), though the desktop app stopped sending pushes in version 2.0.
 importScripts('db.js');
 
-const CACHE = 'cricanalytica-v10';
+// Change this with VERSION in app.js on every release: a phone only knows there's a new version when this file changes.
+const CACHE = 'cricanalytica-2.7.1';
 const SHELL = ['./', 'index.html', 'app.js', 'predict.js', 'predict-test.js', 'engine.js', 'model.json', 'facts.json', 'blind.json', 'odi.json', 'odi-blind.json', 'tests.json', 'pair.js', 'sync.js', 'db.js', 'style.css', 'manifest.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-700.woff2', 'fonts/barlow-condensed-700.woff2', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -17,7 +18,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then((r) => {
+  // no-cache: ask the server each time, or old and new files can be mixed for ten minutes after a release
+  e.respondWith(fetch(e.request.url, { cache: 'no-cache' }).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))));

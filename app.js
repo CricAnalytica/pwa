@@ -14,7 +14,23 @@
   const OUTBOX = 'cricanalytica-outbox';     // [{ change, sent }]: changes the PC hasn't confirmed yet
   const REFUSED = 'cricanalytica-refused';   // [{ what, why }]: changes the PC turned down, until dismissed
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => undefined);
+  const VERSION = '2.7.1';                   // change CACHE in sw.js with it
+
+  // Keeps itself up to date: looks for a new version when opened, when you come back to it and every half hour, then loads it as
+  // soon as nothing would be lost by it (not with a form open, a code being typed, or on the Predictor).
+  let newVersion = false;
+  function loadNew() {
+    if (newVersion && tab !== 'pred' && !document.querySelector('.sheet-back') && !$('code').value && !checking) { newVersion = false; location.reload(); }
+  }
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller;      // the very first install isn't an update
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { newVersion = true; loadNew(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const look = () => reg.update().catch(() => undefined);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { look(); loadNew(); } });
+      setInterval(look, 30 * 60000);
+    }).catch(() => undefined);
+  }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const store = {
@@ -260,7 +276,7 @@
       if (!confirm('Unpair this phone? It forgets the key and its saved copy. You can pair it again any time.')) return;
       [SECRET, SNAP, GH, OUTBOX, REFUSED].forEach(store.del); snap = null; route();
     });
-    v.append(h('div', 'foot', unpair));
+    v.append(h('div', 'foot', unpair), h('p', 'small version', 'Version ' + VERSION));
   }
 
   // ---------- changes made on the phone ----------
@@ -359,7 +375,7 @@
   // ---------- sheets (forms that slide up) ----------
   function sheet(title, body) {
     const back = h('div', 'sheet-back');
-    const close = () => { back.remove(); document.body.classList.remove('noscroll'); };
+    const close = () => { back.remove(); document.body.classList.remove('noscroll'); setTimeout(loadNew, 1500); };
     const x = h('button', 'x', '×');
     x.setAttribute('aria-label', 'Close');
     x.addEventListener('click', close);
@@ -596,6 +612,7 @@
     } finally {
       checking = false;
       $('refresh').classList.remove('spin');
+      loadNew();
     }
   }
 
@@ -647,7 +664,7 @@
 
   // ---------- tabs and refresh ----------
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
-    tab = b.dataset.tab; store.set(TAB, tab); render(); window.scrollTo(0, 0);
+    tab = b.dataset.tab; store.set(TAB, tab); render(); window.scrollTo(0, 0); loadNew();
   }));
   $('refresh').addEventListener('click', () => check());
   document.addEventListener('visibilitychange', () => { if (!document.hidden && store.get(SECRET)) check(); });
