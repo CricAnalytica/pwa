@@ -42,29 +42,6 @@ const CricPredict = (function () {
   const short = (t) => (odi() || Cric.teamsIn(F, 'T20I').includes(t) ? t : t.split(' ').slice(-1)[0]);
   const mins = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
 
-  const scoreText = (s) => (s.balls === 0 && s.target == null ? '' : `${s.runs}/${s.wkts} (${Math.floor(s.balls / 6)}${s.balls % 6 ? '.' + (s.balls % 6) : ''} ov)${s.target != null ? `, chasing ${s.target}` : ''}`);
-
-  /** The chance for each side of a fixture now (0 to 1) and the score, for a bet logged from the Stakebook tab. Null if it can't be worked out. */
-  let spare = null;                           // [kind, engine] made for this, kept for the next bet
-  async function chances(snap, g) {
-    if (!T20S.some((c) => c[0] === g.cc)) return null;
-    const get = (f) => fetch(f).then((r) => r.json());
-    if (!files.t20) { const [m, f] = await Promise.all([get('model.json'), get('facts.json')]); files.t20 = { M: m, F: f }; }
-    const t = files.t20, want = Cric.surgeComp(g.cc) ? 'surge' : 'plain';
-    if (kind !== want && (!spare || spare[0] !== want)) spare = [want, await Cric.Engine.make(t.M, want === 'surge')];
-    const e = kind === want ? E : spare[1];
-    const rates = Cric.ratings(t.F, (snap.res || []).map(([date, comp, a, b, w]) => ({ date, comp, a, b, aWon: !!w })));
-    const s = g.s ? { balls: g.s[0], wkts: g.s[1], runs: g.s[2], ...(g.s[3] ? { target: g.s[3] } : {}) } : START;
-    let missing = false;
-    const home = (bf) => {
-      const c = Cric.contextFor(t.F, { comp: g.cc, bat: bf === 'home' ? g.h : g.a, bowl: bf === 'home' ? g.a : g.h, ground: g.g, city: g.ci }, rates);
-      if (c.missing.length) missing = true;
-      const p = Cric.read(e, c, s).win, batting = s.target == null ? bf : bf === 'home' ? 'away' : 'home';
-      return batting === 'home' ? p : 1 - p;
-    };
-    const p = g.f ? home(g.f) : (home('home') + home('away')) / 2;
-    return missing ? null : { p: { [g.h]: p, [g.a]: 1 - p }, score: scoreText(s) };
-  }
 
   /** Everything about the match on screen: teams, conditions, the real position and the one being looked at. */
   function desk() {
@@ -95,7 +72,7 @@ const CricPredict = (function () {
     const D = desk(), { m, c, s, batting } = D;
     const wait = !ready(m.comp);
     const go = (n) => { mine = n; redraw(); };
-    const mix = (p) => `color-mix(in oklab, ${p >= 0.5 ? '#0860C4' : '#D9480F'} ${Math.round(Math.min(1, Math.abs(p - 0.5) * 2.1) * 88)}%, #EDEFF3)`;
+    const mix = (p) => `color-mix(in oklab, ${p >= 0.5 ? '#8A1538' : '#2B6C96'} ${Math.round(Math.min(1, Math.abs(p - 0.5) * 2.1) * 88)}%, #EDEFF3)`;
     const btn = (cls, on, ...kids) => { const b = h('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', on); return b; };
     const sel = (label, options, value, on) => { const e = ui.select(options, value); e.setAttribute('aria-label', label); e.addEventListener('change', () => on(e.value)); return h('div', 'f', e); };
 
@@ -137,7 +114,7 @@ const CricPredict = (function () {
     if (mine) hero.append(btn('pp-back', () => go(null), D.live ? 'Back to the live score' : 'Clear the score'));
     else if (D.live) hero.append(h('p', 'pp-live', `Live: ${s.runs}/${s.wkts} after ${Cric.oversText(s.balls)}, sent by your PC ${mins(D.g.sa) < 1 ? 'just now' : mins(D.g.sa) + ' min ago'}`));
     const started = D.live || (D.g && Date.now() > Date.parse(`${D.g.d}T${D.g.t}:00`)), won = s.target != null && s.runs >= s.target, done = won || s.wkts >= 10 || s.balls >= E.balls;
-    if (D.g && ui.logBet && !(done && s.target != null)) hero.append(btn('big-btn', () => ui.logBet(D.g, { [m.home]: homeP, [m.away]: 1 - homeP }, started ? scoreText(s) : ''), 'Log a bet'));
+    if (D.g && ui.logBet && !(done && s.target != null)) hero.append(btn('big-btn', () => ui.logBet(D.g), 'Log a bet'));
     if (mine && D.live) hero.append(h('p', 'pp-sub', `Your score. Your PC's last was ${D.real.runs}/${D.real.wkts} after ${Cric.oversText(D.real.balls)}.`));
     v.append(hero);
 
@@ -269,5 +246,5 @@ const CricPredict = (function () {
     pts.forEach((p, i) => { svg.append(s('circle', { cx: x(p.balls), cy: y(p.runs), r: 4.5, class: 'pt' })); text(`${p.runs}/${p.wkts}`, { x: x(p.balls) + (i === 2 ? 3 : 0), y: y(p.runs) + (above || i === 2 ? -10 : 18), 'text-anchor': i === 2 ? 'end' : 'middle', class: 'pl' }); });
     return svg;
   }
-  return { chances, view };
+  return { view };
 })();
